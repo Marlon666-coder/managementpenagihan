@@ -1,0 +1,134 @@
+# CV. METHA — Sistem Manajemen Penagihan
+
+Aplikasi web pengelolaan **faktur, pembayaran, dan piutang pelanggan** CV. METHA. Berbahasa Indonesia, responsif (komputer, laptop, tablet, HP), tema navy–putih–emas, dan siap di-deploy ke **GitHub Pages** tanpa server.
+
+> Prinsip utama: saldo utang pelanggan **tidak pernah disimpan sebagai angka yang bisa diedit**. Saldo selalu dihitung dari faktur, saldo awal, alokasi pembayaran, nota koreksi, dan pengembalian dana yang sah, sehingga setiap rupiah bisa ditelusuri asalnya.
+
+---
+
+## Akun demo
+
+| Peran | Nama pengguna | Kata sandi |
+|---|---|---|
+| Administrator | `admin` | `admin123` |
+| Direktur | `direktur` | `direktur123` |
+| Keuangan | `keuangan` | `keuangan123` |
+| Operator | `operator` | `operator123` |
+
+**Segera ganti semua kata sandi** setelah deploy (menu *Profil* atau *Manajemen Pengguna*). Data simulasi bisa dihapus lewat *Cadangan Database → Kosongkan data transaksi*.
+
+---
+
+## Cara deploy ke GitHub Pages
+
+### Cara A — lewat situs GitHub (tanpa perintah)
+1. Buat repository baru di GitHub, misalnya `metha-penagihan` (boleh Public atau Private*).
+2. Klik **Add file → Upload files**, lalu seret **seluruh isi** folder ini (termasuk folder `.github`, `assets`, `css`, `js`, file `index.html`, dan `.nojekyll`). Klik **Commit changes**.
+   > Folder yang namanya diawali titik (`.github`) kadang tersembunyi. Kalau tidak ikut terunggah, pakai Cara B atau langkah 3 opsi kedua.
+3. Buka **Settings → Pages**:
+   - **Source: GitHub Actions** (memakai workflow `.github/workflows/deploy.yml` yang sudah disiapkan), **atau**
+   - **Source: Deploy from a branch → `main` / `(root)`** lalu **Save**.
+4. Tunggu 1–2 menit. Aplikasi bisa dibuka di `https://<nama-akun>.github.io/metha-penagihan/`.
+
+### Cara B — lewat Git (terminal)
+```bash
+cd metha-penagihan
+git init
+git add .
+git commit -m "Sistem Manajemen Penagihan CV. METHA"
+git branch -M main
+git remote add origin https://github.com/<nama-akun>/metha-penagihan.git
+git push -u origin main
+```
+Lalu atur **Settings → Pages → Source: GitHub Actions**. Setiap `git push` ke `main` akan men-deploy otomatis.
+
+\* GitHub Pages untuk repository *private* memerlukan akun GitHub berbayar (Pro/Team).
+
+### Menjalankan di komputer sendiri
+Buka `index.html` langsung di browser, atau jalankan server lokal:
+```bash
+python -m http.server 8000   # lalu buka http://localhost:8000
+```
+
+---
+
+## Fitur (21 menu sesuai spesifikasi)
+
+| No | Menu | Isi |
+|---|---|---|
+| 1 | Dasbor | Total tagihan, pembayaran diterima, total piutang, lewat jatuh tempo, jumlah pelanggan, faktur lunas/belum lunas/dicicil, grafik penagihan & penerimaan bulanan, pelanggan dengan utang terbesar, faktur mendekati jatuh tempo, transaksi terbaru, filter tanggal/bulan/tahun |
+| 2 | Data Pelanggan | Kode otomatis `PLG-00001`, jenis pelanggan, batas kredit, termin, status. Profil pelanggan: total tagihan, pembayaran, saldo utang, saldo kredit, riwayat faktur & pembayaran, kontrak, rekening koran, kirim pengingat WhatsApp |
+| 3–4 | Data Barang / Data Jasa | Kode otomatis/manual, kategori usaha, merek, tipe, satuan, harga modal (khusus peran berwenang), harga jual, pajak |
+| 5 | Data Kontrak | Kontrak/SPK, periode, rincian, lampiran, peringatan kontrak berakhir |
+| 6 | Penawaran Harga | Surat penawaran (SPH) PDF, status, ubah jadi faktur |
+| 7 | Faktur Penagihan | Banyak baris, potongan % atau nominal, pajak, biaya tambahan, terbilang otomatis, lampiran, draf → terbit, pembatalan, nota koreksi, duplikat, PDF A4 navy/emas dengan ringkasan piutang dan kode QR verifikasi |
+| 8 | Penagihan Berkala | Bulanan/triwulan/semester/tahunan, tanggal terbit, jatuh tempo, perpanjangan, pengingat; mencegah faktur ganda untuk kontrak & periode yang sama |
+| 9 | Pembayaran | Penuh, cicilan, satu pembayaran untuk banyak faktur, alokasi otomatis (jatuh tempo terlama dulu), uang muka, kelebihan bayar → saldo kredit, gunakan saldo kredit, koreksi pembayaran, pengembalian dana, bukti pembayaran |
+| 10 | Kwitansi | Dibuat otomatis saat pembayaran dicatat, PDF dengan terbilang & kode QR |
+| 11 | Piutang Pelanggan | Seluruh kewajiban per pelanggan & per faktur, pemakaian batas kredit |
+| 12 | Saldo Awal Piutang | Utang sebelum aplikasi dipakai, bisa dibayar bertahap, lampiran bukti |
+| 13 | Umur Piutang | Belum jatuh tempo, 1–30, 31–60, 61–90, >90 hari dengan indikatornya |
+| 14 | Surat Penagihan | SP I/II/III otomatis berisi daftar tunggakan, PDF, kirim WA/email |
+| 15 | Pengeluaran | Biaya operasional per kategori, bukti, pembatalan |
+| 16 | Laporan | 20 laporan, filter periode/pelanggan/kategori usaha/status, ekspor **PDF & Excel** |
+| 17 | Notifikasi | H-7, H-3, hari H, H+1, H+7, kontrak H-30, penagihan berkala, pembayaran diterima; tombol kirim WhatsApp & email |
+| 18 | Manajemen Pengguna | Akun & matriks hak akses yang bisa diubah (bawaan sesuai spesifikasi), peran baru |
+| 19 | Riwayat Aktivitas | Jejak audit semua aktivitas & perubahan transaksi (nilai lama → baru) |
+| 20 | Pengaturan | Identitas perusahaan, logo, tanda tangan, stempel, beberapa rekening bank, pajak, format nomor dokumen & pengulangannya, warna dokumen, tema terang/gelap, keluar otomatis |
+| 21 | Cadangan Database | Unduh cadangan (checksum SHA-256), **uji pemulihan**, pulihkan, cadangan otomatis harian (5 terakhir) |
+
+**Penomoran otomatis**: `INV/METHA/2026/12/00001`, `KWT/…`, `SPH/…`, `SP/…`, `BYR/…`, `KTR/…`. Nomor yang pernah terbit tidak pernah dipakai ulang, walaupun dokumennya dibatalkan. Format dan periode pengulangan diatur administrator.
+
+**Dokumen** (faktur, kwitansi, penawaran, surat penagihan, laporan): ukuran A4, bisa dicetak, **diunduh langsung sebagai PDF**, dan dibagikan lewat WhatsApp/email. Di HP, tombol *Bagikan berkas PDF* mengirim file PDF langsung ke WhatsApp.
+
+---
+
+## Keamanan
+
+| Persyaratan | Penerapan pada versi ini |
+|---|---|
+| Masuk dengan nama pengguna & kata sandi | ✅ |
+| Kata sandi bcrypt | ✅ bcrypt (cost 10), aturan minimal 8 karakter huruf+angka |
+| Pembatasan hak akses | ✅ matriks hak akses, menu & tombol mengikuti izin |
+| Riwayat aktivitas & perubahan transaksi | ✅ |
+| Pencegahan nomor faktur ganda | ✅ |
+| Faktur/pembayaran terbit tidak bisa dihapus | ✅ koreksi lewat pembatalan / nota koreksi yang tercatat |
+| Perlindungan XSS | ✅ seluruh data di-*escape* + Content-Security-Policy |
+| Pembatasan percobaan masuk | ✅ akun dikunci 5 menit setelah 5 kali gagal |
+| Keluar otomatis saat tidak aktif | ✅ (default 15 menit) |
+| HTTPS | ✅ otomatis dari GitHub Pages |
+| Pencadangan & uji pemulihan | ✅ |
+| Transaksi data konsisten | ✅ setiap operasi berjalan sebagai transaksi (gagal = dibatalkan seluruhnya) |
+| Nilai uang | ✅ disimpan sebagai bilangan bulat rupiah (bukan float) |
+
+### ⚠️ Batasan versi GitHub Pages — penting dibaca
+GitHub Pages hanya bisa menjalankan **situs statis** (tanpa server dan database). Karena itu:
+
+- **Data tersimpan di browser** (localStorage) pada perangkat yang dipakai. Data **tidak tersinkron** antara komputer/HP lain dan bisa hilang kalau data browser dibersihkan. Lakukan **Unduh cadangan** secara rutin.
+- Kapasitas penyimpanan browser sekitar 5 MB, jadi lampiran dibatasi 800 KB per berkas.
+- Validasi perhitungan dilakukan ulang oleh sistem setiap kali menyimpan, tetapi **masih di sisi browser**. Pengguna yang paham teknis bisa mengubah data lewat *developer tools*. Hak akses di versi ini adalah pembatasan tampilan, belum pengaman setara server.
+- Butir “validasi di server”, “SQL injection”, “CSRF”, autentikasi dua faktor, dan pengiriman WhatsApp/email otomatis **memerlukan server (backend)**. Pada versi ini, WhatsApp/email dikirim dengan satu klik (pesan sudah disiapkan).
+
+Versi ini cocok untuk **demo, uji coba, presentasi, dan pemakaian satu komputer**. Untuk dipakai banyak pengguna di banyak perangkat dengan data keuangan sungguhan, langkah berikutnya adalah memindahkan logika ini ke backend (misalnya Laravel + PostgreSQL/MySQL sesuai rekomendasi spesifikasi bagian 19). Struktur data aplikasi ini (pelanggan, barang/jasa, kontrak, penawaran, faktur, pembayaran, alokasi pembayaran, kwitansi, saldo awal, nota koreksi, pengembalian dana, pengeluaran, jadwal berkala, nomor dokumen, riwayat aktivitas, pengaturan) mengikuti tabel pada spesifikasi bagian 18, jadi bisa dijadikan acuan skema database.
+
+---
+
+## Struktur berkas
+```
+index.html               Halaman utama aplikasi
+css/app.css              Tampilan (navy, putih, emas; terang/gelap; responsif)
+css/doc-fonts.css        Huruf untuk dokumen PDF
+js/util.js               Format rupiah, terbilang, tanggal WITA, komponen modal
+js/db.js                 Penyimpanan, transaksi, nomor dokumen, riwayat aktivitas, cadangan
+js/calc.js               Mesin perhitungan: total faktur, piutang, umur piutang, rekening koran
+js/services.js           Aturan bisnis (validasi + transaksi) untuk semua modul
+js/auth.js               Login bcrypt, sesi, kunci akun, keluar otomatis, hak akses
+js/docs.js               Template faktur, kwitansi, SPH, surat penagihan, laporan (PDF)
+js/seed.js               Data simulasi awal
+js/app.js                Router, menu, komponen tabel & editor baris faktur
+js/pages/*.js            Halaman-halaman menu
+assets/vendor/           Chart.js, bcryptjs, SheetJS, html2pdf, qrcode-generator (lokal, tanpa CDN)
+.github/workflows/       Deploy otomatis ke GitHub Pages
+```
+
+Catatan: faktur penagihan komersial pada aplikasi ini **bukan Faktur Pajak resmi** (e-Faktur DJP).

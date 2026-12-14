@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; frame-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0f2a4a">
+  <meta name="description" content="CV. METHA — Sistem Manajemen Penagihan: faktur, pembayaran dan piutang pelanggan">
+  <title>CV. METHA — Sistem Manajemen Penagihan</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <noscript>Aplikasi ini membutuhkan JavaScript.</noscript>
+  <div id="app"></div>
+
+  <!-- Pustaka pihak ketiga (disimpan lokal, tanpa CDN) -->
+  <script src="assets/vendor/chart.umd.min.js" defer></script>
+  <script src="assets/vendor/bcrypt.min.js" defer></script>
+  <script src="assets/vendor/qrcode.js" defer></script>
+
+  <!-- Inti aplikasi -->
+  <script src="js/util.js" defer></script>
+  <script src="js/db.js" defer></script>
+  <script src="js/calc.js" defer></script>
+  <script src="js/services.js" defer></script>
+  <script src="js/seed.js" defer></script>
+  <script src="js/auth.js" defer></script>
+  <script src="js/docs.js" defer></script>
+  <script src="js/app.js" defer></script>
+
+  <!-- Halaman -->
+  <script src="js/pages/dashboard.js" defer></script>
+  <script src="js/pages/master.js" defer></script>
+  <script src="js/pages/billing.js" defer></script>
+  <script src="js/pages/payments.js" defer></script>
+  <script src="js/pages/receivables.js" defer></script>
+  <script src="js/pages/finance.js" defer></script>
+  <script src="js/pages/system.js" defer></script>
+</body>
+</html>
