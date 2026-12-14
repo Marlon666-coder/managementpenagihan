@@ -200,5 +200,17 @@ const Seed = (() => {
     DB.log('Sistem', 'Database', '', 'Data transaksi dikosongkan (master data dipertahankan)');
   }
 
-  return { build, minimal, EXPENSE_CATS };
+
+  // Database baru yang benar-benar kosong (untuk dipakai sungguhan)
+  function fresh(info) {
+    const st = DB.s;
+    st.users = [{ id: U.uid(), username: info.username.toLowerCase(), name: info.adminName, role: 'admin', passHash: info.passHash, active: true, createdAt: U.nowISO() }];
+    st.categories = CATEGORIES.map((n, i) => ({ id: 'cat' + (i + 1), name: n }));
+    st.expenseCategories = EXPENSE_CATS.slice();
+    st.bankAccounts = [{ id: 'kas', bank: 'Kas Tunai', branch: 'Kantor', number: '-', holder: 'Kasir ' + info.companyName, active: true, cash: true }];
+    Object.assign(st.settings.company, { name: info.companyName, code: info.code || 'METHA', tagline: '', address: '', npwp: '', nib: '', phone: '', whatsapp: '', email: '', website: '', director: '', directorTitle: 'Direktur', city: '' });
+    DB.log('Sistem', 'Database', '', 'Database baru dibuat oleh ' + info.adminName);
+  }
+
+  return { build, minimal, fresh, EXPENSE_CATS };
 })();

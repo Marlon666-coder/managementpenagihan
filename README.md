@@ -6,16 +6,28 @@ Aplikasi web pengelolaan **faktur, pembayaran, dan piutang pelanggan** CV. METHA
 
 ---
 
-## Akun demo
+## Cara memakai
 
-| Peran | Nama pengguna | Kata sandi |
-|---|---|---|
-| Administrator | `admin` | `admin123` |
-| Direktur | `direktur` | `direktur123` |
-| Keuangan | `keuangan` | `keuangan123` |
-| Operator | `operator` | `operator123` |
+### Pemakaian sungguhan — database di folder komputer
+1. Buka aplikasi di **Google Chrome** atau **Microsoft Edge** (laptop/PC).
+2. Klik **Pilih folder database** → buat/pilih folder kosong, misalnya `D:\METHA-Database`, lalu izinkan akses.
+3. Isi nama perusahaan dan buat **akun administrator** Anda sendiri.
+4. Ikuti *Langkah awal* di dasbor: identitas perusahaan, rekening bank, barang & jasa, pelanggan, saldo awal piutang, akun pengguna lain.
 
-**Segera ganti semua kata sandi** setelah deploy (menu *Profil* atau *Manajemen Pengguna*). Data simulasi bisa dihapus lewat *Cadangan Database → Kosongkan data transaksi*.
+Isi folder database:
+```
+METHA-Database/
+├── metha-database.json   ← seluruh data (pelanggan, faktur, pembayaran, dst.)
+├── sesi-aktif.json       ← penanda komputer yang sedang membuka database
+└── cadangan/             ← cadangan otomatis harian (14 hari terakhir)
+```
+- Setiap kali aplikasi dibuka, browser meminta izin ulang ke folder (klik **Izinkan akses folder database**).
+- Letakkan folder di **Google Drive for Desktop / OneDrive** agar otomatis tercadang online dan bisa dibuka dari komputer lain.
+- Bisa dipakai dari beberapa komputer **secara bergantian**. Jika file diubah komputer lain, aplikasi memuat data terbaru otomatis; jika terjadi bentrok, aplikasi **tidak menimpa** data dan meminta Anda memuat ulang.
+- Untuk memindahkan data: salin seluruh folder, lalu pilih folder itu di komputer lain.
+
+### Mode demo — data contoh di browser
+Klik *Buka versi demo* di layar awal. Akun demo: `admin`/`admin123`, `direktur`/`direktur123`, `keuangan`/`keuangan123`, `operator`/`operator123`. Data demo fiktif dan hanya tersimpan di browser.
 
 ---
 
@@ -97,19 +109,18 @@ python -m http.server 8000   # lalu buka http://localhost:8000
 | Pembatasan percobaan masuk | ✅ akun dikunci 5 menit setelah 5 kali gagal |
 | Keluar otomatis saat tidak aktif | ✅ (default 15 menit) |
 | HTTPS | ✅ otomatis dari GitHub Pages |
-| Pencadangan & uji pemulihan | ✅ |
+| Pencadangan & uji pemulihan | ✅ cadangan otomatis harian di folder + unduh/uji/pulihkan |
 | Transaksi data konsisten | ✅ setiap operasi berjalan sebagai transaksi (gagal = dibatalkan seluruhnya) |
 | Nilai uang | ✅ disimpan sebagai bilangan bulat rupiah (bukan float) |
 
-### ⚠️ Batasan versi GitHub Pages — penting dibaca
-GitHub Pages hanya bisa menjalankan **situs statis** (tanpa server dan database). Karena itu:
+### ⚠️ Batasan yang perlu diketahui
+- **Browser**: penyimpanan ke folder hanya di Chrome/Edge desktop. HP, Safari, dan Firefox hanya bisa membuka mode demo.
+- **Pemakaian bersamaan**: database berupa satu file, jadi gunakan **bergantian**. Aplikasi memberi peringatan jika database sedang dibuka di komputer lain dan mencegah data saling timpa.
+- **Keamanan**: login, kata sandi bcrypt, dan hak akses berjalan di aplikasi, bukan di server. Siapa pun yang bisa membuka folder database (mis. akses ke komputer/Google Drive) bisa membaca file JSON-nya — **batasi akses ke folder tersebut**.
+- **Fitur yang memerlukan server**: validasi di server, perlindungan SQL injection/CSRF, autentikasi dua faktor, dan pengiriman WhatsApp/email otomatis. WhatsApp & email dikirim dengan satu klik (pesan sudah disiapkan).
+- **Lampiran** maksimal 2 MB per berkas dan tersimpan di dalam file database.
 
-- **Data tersimpan di browser** (localStorage) pada perangkat yang dipakai. Data **tidak tersinkron** antara komputer/HP lain dan bisa hilang kalau data browser dibersihkan. Lakukan **Unduh cadangan** secara rutin.
-- Kapasitas penyimpanan browser sekitar 5 MB, jadi lampiran dibatasi 800 KB per berkas.
-- Validasi perhitungan dilakukan ulang oleh sistem setiap kali menyimpan, tetapi **masih di sisi browser**. Pengguna yang paham teknis bisa mengubah data lewat *developer tools*. Hak akses di versi ini adalah pembatasan tampilan, belum pengaman setara server.
-- Butir “validasi di server”, “SQL injection”, “CSRF”, autentikasi dua faktor, dan pengiriman WhatsApp/email otomatis **memerlukan server (backend)**. Pada versi ini, WhatsApp/email dikirim dengan satu klik (pesan sudah disiapkan).
-
-Versi ini cocok untuk **demo, uji coba, presentasi, dan pemakaian satu komputer**. Untuk dipakai banyak pengguna di banyak perangkat dengan data keuangan sungguhan, langkah berikutnya adalah memindahkan logika ini ke backend (misalnya Laravel + PostgreSQL/MySQL sesuai rekomendasi spesifikasi bagian 19). Struktur data aplikasi ini (pelanggan, barang/jasa, kontrak, penawaran, faktur, pembayaran, alokasi pembayaran, kwitansi, saldo awal, nota koreksi, pengembalian dana, pengeluaran, jadwal berkala, nomor dokumen, riwayat aktivitas, pengaturan) mengikuti tabel pada spesifikasi bagian 18, jadi bisa dijadikan acuan skema database.
+Untuk banyak pengguna sekaligus dari HP dan komputer, langkah berikutnya adalah backend (Supabase atau Laravel + PostgreSQL/MySQL sesuai rekomendasi spesifikasi bagian 19).
 
 ---
 
@@ -119,6 +130,7 @@ index.html               Halaman utama aplikasi
 css/app.css              Tampilan (navy, putih, emas; terang/gelap; responsif)
 css/doc-fonts.css        Huruf untuk dokumen PDF
 js/util.js               Format rupiah, terbilang, tanggal WITA, komponen modal
+js/store.js              Baca/tulis database di folder komputer + cadangan harian
 js/db.js                 Penyimpanan, transaksi, nomor dokumen, riwayat aktivitas, cadangan
 js/calc.js               Mesin perhitungan: total faktur, piutang, umur piutang, rekening koran
 js/services.js           Aturan bisnis (validasi + transaksi) untuk semua modul

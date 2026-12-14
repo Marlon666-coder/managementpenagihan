@@ -109,7 +109,7 @@
       <div class="card" style="margin-top:16px"><div class="card-h"><h3>Uraian barang / jasa</h3></div><div class="card-b" id="items"></div></div>
       <div class="card" style="margin-top:16px"><div class="card-b form-grid">
         <div class="field"><label>Catatan</label><textarea class="input" name="notes" rows="3">${e(inv.notes || '')}</textarea></div>
-        <div class="field"><label>Lampiran (SPK, BAST atau dokumen pendukung — PDF/gambar, maks. 800 KB)</label><input class="input" type="file" id="att" accept=".pdf,image/*">${inv.attachment ? `<span class="hint">Lampiran saat ini: ${e(inv.attachment.name)}</span>` : ''}</div>
+        <div class="field"><label>Lampiran (SPK, BAST atau dokumen pendukung — PDF/gambar, maks. 2 MB)</label><input class="input" type="file" id="att" accept=".pdf,image/*">${inv.attachment ? `<span class="hint">Lampiran saat ini: ${e(inv.attachment.name)}</span>` : ''}</div>
       </div></div>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap">
         <button type="button" class="btn" id="save-draft">Simpan sebagai draf</button>

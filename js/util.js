@@ -143,9 +143,9 @@ const U = (() => {
   const opt = (list, val, vk = 'id', lk = 'name', empty) => (empty !== undefined ? `<option value="">${esc(empty)}</option>` : '') +
     list.map(x => { const v = typeof x === 'object' ? x[vk] : x; const l = typeof x === 'object' ? (typeof lk === 'function' ? lk(x) : x[lk]) : x; return `<option value="${esc(v)}" ${String(v) === String(val ?? '') ? 'selected' : ''}>${esc(l)}</option>`; }).join('');
 
-  const fileToDataURL = (file, maxKB = 800) => new Promise((res, rej) => {
+  const fileToDataURL = (file, maxKB = 2048) => new Promise((res, rej) => {
     if (!file) return res(null);
-    if (file.size > maxKB * 1024) return rej(new Error(`Ukuran berkas maksimal ${maxKB} KB (penyimpanan browser terbatas)`));
+    if (file.size > maxKB * 1024) return rej(new Error(`Ukuran berkas maksimal ${maxKB >= 1024 ? (maxKB / 1024) + ' MB' : maxKB + ' KB'}`));
     const r = new FileReader(); r.onload = () => res({ name: file.name, type: file.type, size: file.size, data: r.result }); r.onerror = rej; r.readAsDataURL(file);
   });
   function download(name, content, type = 'application/json') {

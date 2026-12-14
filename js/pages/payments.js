@@ -17,7 +17,7 @@
         <div class="field"><label>Metode pembayaran</label><select class="input" name="method" id="pm">${U.opt(METHODS, 'Transfer')}</select></div>
         <div class="field"><label>Rekening penerima</label><select class="input" name="bankAccountId" id="pb">${UI.bankOptions((DB.s.bankAccounts.find(b => b.primary) || {}).id)}</select></div>
         <div class="field"><label>Nomor referensi bank</label><input class="input" name="ref" placeholder="No. transaksi / SP2D"></div>
-        <div class="field"><label>Bukti pembayaran (foto/PDF, maks. 800 KB)</label><input class="input" type="file" id="pp" accept="image/*,.pdf"></div>
+        <div class="field"><label>Bukti pembayaran (foto/PDF, maks. 2 MB)</label><input class="input" type="file" id="pp" accept="image/*,.pdf"></div>
         <div class="field full"><label>Catatan</label><input class="input" name="note"></div></form>
         <div style="margin-top:18px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0;font-size:15px">Alokasi ke faktur / piutang</h3><span class="hint">Satu pembayaran dapat dialokasikan ke beberapa faktur. Sisa yang tidak dialokasikan menjadi saldo kredit (uang muka/kelebihan bayar).</span>
           <button class="btn sm" type="button" id="auto" style="margin-left:auto">Alokasi otomatis (terlama dulu)</button><button class="btn sm" type="button" id="clr">Kosongkan</button></div>

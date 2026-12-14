@@ -43,6 +43,9 @@ Pages.dasbor = {
     const mOpt = U.opt([{ v: '', l: 'Semua bulan' }].concat(U.BULAN.map((b, i) => ({ v: String(i + 1).padStart(2, '0'), l: b }))), f.month, 'v', 'l');
     el.innerHTML = `${UI.head('Dasbor Penagihan', `Kondisi penagihan ${U.esc(DB.s.settings.company.name)} — <b>${U.esc(label)}</b>`,
       Auth.can('invoice.draft') ? `<a class="btn primary" href="#/faktur/baru">+ Faktur baru</a>${Auth.can('payment.record') ? '<a class="btn gold" href="#/pembayaran?baru=1">+ Catat pembayaran</a>' : ''}` : '')}
+      ${!DB.s.customers.length || !DB.s.products.length || !DB.s.settings.company.address || !DB.s.bankAccounts.some(b => !b.cash) ? `<div class="card" style="margin-bottom:16px;border-left:4px solid var(--gold)"><div class="card-b"><h3 style="margin:0 0 8px">Langkah awal memakai aplikasi</h3>
+        ${[[!!DB.s.settings.company.address, 'Lengkapi identitas perusahaan, logo, tanda tangan & stempel', '#/pengaturan'], [DB.s.bankAccounts.some(b => !b.cash), 'Tambahkan rekening bank perusahaan', '#/pengaturan?tab=bank'], [DB.s.products.length > 0, 'Masukkan daftar barang & jasa beserta harganya', '#/barang'], [DB.s.customers.length > 0, 'Masukkan data pelanggan', '#/pelanggan'], [DB.s.openingBalances.length > 0, 'Catat utang lama pelanggan di Saldo Awal Piutang (jika ada)', '#/saldo-awal'], [DB.s.users.length > 1, 'Buat akun untuk direktur, keuangan & operator', '#/pengguna']]
+          .map(([done, t, h]) => `<div class="list-row"><span>${done ? '✅' : '⬜'}</span><a class="grow" href="${h}" style="${done ? 'text-decoration:line-through;color:var(--muted)' : ''}">${t}</a></div>`).join('')}</div></div>` : ''}
       <div class="card" style="padding:12px 14px;margin-bottom:16px"><div class="toolbar" style="margin:0">
         <div class="field"><label>Tahun</label><select class="input" id="f-year">${yOpt}</select></div>
         <div class="field"><label>Bulan</label><select class="input" id="f-month">${mOpt}</select></div>
@@ -90,8 +93,8 @@ Pages.dasbor = {
     App.chart(U.$('#ch-bill'), { type: 'bar', data: { labels, datasets: [
       { label: 'Tagihan diterbitkan', data: billM, backgroundColor: dark ? '#3b6ea5' : '#0f2a4a', borderRadius: 5, maxBarThickness: 26 },
       { label: 'Pembayaran diterima', data: payM, backgroundColor: '#c9a227', borderRadius: 5, maxBarThickness: 26 }] },
-      options: { maintainAspectRatio: false, plugins: { tooltip: money, legend: { position: 'bottom' } }, scales: { y: { ticks: { callback: (v) => U.short(v) } }, x: { grid: { display: false } } } } });
+      options: { maintainAspectRatio: false, plugins: { tooltip: money, legend: { position: 'bottom' } }, scales: { y: { min: 0, suggestedMax: 1000000, ticks: { callback: (v) => U.short(v) } }, x: { grid: { display: false } } } } });
     App.chart(U.$('#ch-pay'), { type: 'line', data: { labels, datasets: [{ label: 'Penerimaan', data: payM, borderColor: '#c9a227', backgroundColor: 'rgba(201,162,39,.15)', fill: true, tension: .35, pointRadius: 3, pointBackgroundColor: '#0f2a4a' }] },
-      options: { maintainAspectRatio: false, plugins: { tooltip: money, legend: { display: false } }, scales: { y: { ticks: { callback: (v) => U.short(v) } }, x: { grid: { display: false } } } } });
+      options: { maintainAspectRatio: false, plugins: { tooltip: money, legend: { display: false } }, scales: { y: { min: 0, suggestedMax: 1000000, ticks: { callback: (v) => U.short(v) } }, x: { grid: { display: false } } } } });
   },
 };

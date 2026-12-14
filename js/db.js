@@ -87,7 +87,11 @@ const DB = (() => {
     Object.values(state.roles).forEach(r => PERMS.forEach(([k]) => { if (r.perms[k] === undefined) r.perms[k] = false; }));
     state.sequences = state.sequences || {}; state.counters = state.counters || {}; state.notifReads = state.notifReads || {};
   }
+  // Mode penyimpanan: 'folder' (database di folder komputer) atau 'demo' (data contoh di browser)
+  const MODE_KEY = 'metha_mode';
+  let mode = localStorage.getItem(MODE_KEY) || '';
   function save() {
+    if (mode === 'folder') { Store.schedule(); return; }
     try { localStorage.setItem(KEY, JSON.stringify(state)); }
     catch (e) {
       U.toast('Penyimpanan browser penuh. Kurangi lampiran atau lakukan pencadangan & pembersihan.', 'err');
@@ -95,9 +99,51 @@ const DB = (() => {
     }
   }
 
-  function init() {
-    if (!load()) { state = empty(); Seed.build(); save(); }
+  // Hasil: 'ready' | 'setup' (belum memilih) | 'permission' (perlu izin ulang) | 'new' (folder kosong) | 'unsupported'
+  async function init() {
+    if (mode === 'demo') { if (!load()) { state = empty(); Seed.build(); save(); } autoBackup(); return 'ready'; }
+    if (mode === 'folder') {
+      if (!Store.supported()) return 'unsupported';
+      const h = await Store.useSaved(false);
+      if (h === null) return 'setup';
+      if (h === false) return 'permission';
+      return openFolder();
+    }
+    return Store.supported() ? 'setup' : 'unsupported';
+  }
+  async function openFolder() {
+    Store.bind(() => state, onConflict);
+    if (!(await Store.exists())) return 'new';
+    state = await Store.read(); migrate();
+    mode = 'folder'; localStorage.setItem(MODE_KEY, 'folder');
     autoBackup();
+    return 'ready';
+  }
+  async function connect(how) { // dipanggil dari klik tombol (butuh gestur pengguna)
+    const h = how === 'pick' ? await Store.pick() : await Store.useSaved(true);
+    if (!h) throw new Error('Izin akses folder belum diberikan');
+    return openFolder();
+  }
+  async function createInFolder(info) {
+    state = empty();
+    Seed.fresh(info);
+    mode = 'folder'; localStorage.setItem(MODE_KEY, 'folder');
+    Store.bind(() => state, onConflict);
+    await Store.flush();
+    if (Store.status === 'error') throw new Error('Gagal menulis database ke folder');
+    autoBackup();
+  }
+  function startDemo() { mode = 'demo'; localStorage.setItem(MODE_KEY, 'demo'); }
+  async function leave() { mode = ''; localStorage.removeItem(MODE_KEY); await Store.forget(); }
+  function onConflict(cur) {
+    U.modal({ title: 'Database diubah di komputer lain', size: 'sm', sticky: true,
+      body: `<p style="margin-top:0">File database di folder telah diubah dari komputer/jendela lain${cur.savedAt ? ' pada ' + U.fmtDT(cur.savedAt) : ''}. Perubahan terakhir Anda <b>belum tersimpan</b> agar tidak menimpa data tersebut.</p><p>Muat data terbaru, lalu ulangi perubahan Anda bila perlu.</p>`,
+      buttons: [{ label: 'Muat data terbaru', cls: 'primary', onClick: async () => { state = await Store.read(); migrate(); App.render(); U.toast('Data terbaru dimuat'); } }] });
+  }
+  async function pollExternal() {
+    if (mode !== 'folder') return;
+    const cur = await Store.checkExternal();
+    if (cur && !document.querySelector('.modal-bg')) { state = cur; migrate(); App.render(); U.toast('Data diperbarui dari komputer lain'); }
   }
 
   // Transaksi: jika terjadi error di tengah proses, semua perubahan dibatalkan (rollback)
@@ -193,6 +239,7 @@ const DB = (() => {
   function restore(obj) { state = obj.data; migrate(); save(); }
   function autoBackup(force) {
     if (!state.settings.autoBackup && !force) return;
+    if (mode === 'folder') { exportData().then(t => Store.backup(t, force ? U.today() + '-manual-' + Date.now().toString(36) : U.today())).catch(e => console.warn('Cadangan gagal', e)); return; }
     let list = [];
     try { list = JSON.parse(localStorage.getItem(AUTO_KEY) || '[]'); } catch { list = []; }
     const t = U.today();
@@ -208,10 +255,11 @@ const DB = (() => {
   const autoBackups = () => { try { return JSON.parse(localStorage.getItem(AUTO_KEY) || '[]'); } catch { return []; } };
   function reset() { state = empty(); Seed.build(); save(); }
   function wipe() { const keep = state; state = empty(); Seed.minimal(keep); save(); }
-  const storageUsage = () => { const s = (localStorage.getItem(KEY) || '').length + (localStorage.getItem(AUTO_KEY) || '').length; return s * 2; };
+  const storageUsage = () => { if (mode === 'folder') return JSON.stringify(state).length; const s = (localStorage.getItem(KEY) || '').length + (localStorage.getItem(AUTO_KEY) || '').length; return s * 2; };
 
   return {
-    init, save, tx, get, all, log, diff, nextNo, previewNo, nextCode, PERMS, DOC_TYPES, defaultRoles, exportData, verifyBackup, restore, autoBackup, autoBackups, reset, wipe, storageUsage,
+    init, connect, createInFolder, startDemo, leave, pollExternal, get mode() { return mode; },
+    save, tx, get, all, log, diff, nextNo, previewNo, nextCode, PERMS, DOC_TYPES, defaultRoles, exportData, verifyBackup, restore, autoBackup, autoBackups, reset, wipe, storageUsage,
     get s() { return state; }, COLLECTIONS,
   };
 })();

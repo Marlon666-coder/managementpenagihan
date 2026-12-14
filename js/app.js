@@ -175,7 +175,7 @@ const App = (() => {
     return { parts, query: Object.fromEntries(new URLSearchParams(qs || '')) };
   }
   const go = (h) => { if (location.hash === h) render(); else location.hash = h; };
-  function applyTheme() { document.documentElement.dataset.theme = (localStorage.getItem('metha_theme') || DB.s.settings.theme) === 'dark' ? 'dark' : 'light'; }
+  function applyTheme() { document.documentElement.dataset.theme = (localStorage.getItem('metha_theme') || (DB.s ? DB.s.settings.theme : 'light')) === 'dark' ? 'dark' : 'light'; }
   function destroyCharts() { charts.forEach(c => { try { c.destroy(); } catch { } }); charts = []; }
   const chart = (canvas, cfg) => { const c = new Chart(canvas, cfg); charts.push(c); return c; };
 
@@ -185,6 +185,7 @@ const App = (() => {
     const { parts, query } = parse();
     const root = document.getElementById('app');
     if (parts[0] === 'verifikasi') { root.innerHTML = `<div style="max-width:720px;margin:40px auto;padding:16px">${Pages.verifikasi.render(query)}</div>`; return; }
+    if (dbState !== 'ready') return renderSetup(root);
     if (!Auth.user()) return renderLogin(root);
     if (!parts.length || parts[0] === 'masuk') return go(Auth.can('dashboard.view') ? '#/dasbor' : '#/faktur');
     const name = parts[0];
@@ -202,6 +203,7 @@ const App = (() => {
       <div class="main">
         <header class="topbar"><button class="btn ghost icon-btn menu-btn" aria-label="Menu">${icon('menu', 20)}</button>
           <div class="title">${U.esc(page ? page.title : 'Halaman tidak ditemukan')}</div><div class="spacer"></div>
+          ${DB.mode === 'folder' ? '<span class="small bold" id="save-status" style="white-space:nowrap"></span>' : '<a class="badge b-belum" href="#/cadangan" title="Data contoh tersimpan di browser">MODE DEMO</a>'}
           <span class="muted small" style="white-space:nowrap" id="clock"></span>
           <a href="#/notifikasi" class="btn ghost icon-btn bell" title="Notifikasi">${icon('bell', 19)}${notifCount ? `<span class="n">${notifCount > 99 ? '99+' : notifCount}</span>` : ''}</a>
           <button class="btn ghost icon-btn" id="theme-btn" title="Tema terang/gelap">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 19)}</button>
@@ -214,7 +216,7 @@ const App = (() => {
     U.$('#logout-btn').onclick = () => Auth.logout('Anda telah keluar');
     U.$('#theme-btn').onclick = () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('metha_theme', t); render(); };
     const clk = () => { const c = U.$('#clock'); if (c) c.textContent = U.nowWita().slice(0, 17) + ' WITA'; };
-    clk(); clearInterval(App._clk); App._clk = setInterval(clk, 30000);
+    paintStatus(); clk(); clearInterval(App._clk); App._clk = setInterval(clk, 30000);
     const el = U.$('#page');
     if (!page) { el.innerHTML = `<div class="card"><div class="empty">Halaman tidak ditemukan. <a href="#/dasbor">Kembali ke dasbor</a></div></div>`; return; }
     if (page.perm && !Auth.can(page.perm)) { el.innerHTML = UI.deny(); return; }
@@ -238,25 +240,97 @@ const App = (() => {
         <div class="field" style="margin-top:12px"><label for="lp">Kata sandi</label><input class="input" id="lp" name="password" type="password" autocomplete="current-password" required></div>
         <div class="alert danger hidden" id="login-err" style="margin-top:12px"></div>
         <button class="btn primary" style="width:100%;margin-top:16px;padding:11px" type="submit">Masuk</button>
-        <div class="demo-box"><b>Akun demo</b> (segera ganti kata sandinya):<br><code>admin</code> / <code>admin123</code> · <code>direktur</code> / <code>direktur123</code><br><code>keuangan</code> / <code>keuangan123</code> · <code>operator</code> / <code>operator123</code></div>
+        ${DB.mode === 'demo' ? `<div class="demo-box"><b>Akun demo</b> (segera ganti kata sandinya):<br><code>admin</code> / <code>admin123</code> · <code>direktur</code> / <code>direktur123</code><br><code>keuangan</code> / <code>keuangan123</code> · <code>operator</code> / <code>operator123</code><br><a href="#" id="to-folder">Mulai pakai sungguhan (database di folder) →</a></div>` : `<div class="demo-box">Database: folder <b>${U.esc(Store.folderName)}</b></div>`}
       </form></section></div>`;
     U.$('#login-form').onsubmit = async (ev) => {
       ev.preventDefault();
       const btn = U.$('#login-form button[type=submit]'); btn.disabled = true; btn.textContent = 'Memeriksa…';
-      try { await Auth.login(U.$('#lu').value, U.$('#lp').value); const n = Svc.runAllRecurring(); if (n) U.toast(`${n} faktur berkala dibuat otomatis`, 'ok'); go(Auth.can('dashboard.view') ? '#/dasbor' : '#/faktur'); }
+      try { await Auth.login(U.$('#lu').value, U.$('#lp').value);
+        if (DB.mode === 'folder') { const o = await Store.otherSession(); if (o) U.toast(`Perhatian: database juga sedang dibuka oleh ${o.user} di komputer/jendela lain. Hindari mengubah data bersamaan.`, 'err'); Store.heartbeat(Auth.user().name); }
+        const n = Svc.runAllRecurring(); if (n) U.toast(`${n} faktur berkala dibuat otomatis`, 'ok'); go(Auth.can('dashboard.view') ? '#/dasbor' : '#/faktur'); }
       catch (err) { const a = U.$('#login-err'); a.textContent = err.message; a.classList.remove('hidden'); btn.disabled = false; btn.textContent = 'Masuk'; }
     };
+    const tf = U.$('#to-folder'); if (tf) tf.onclick = async (ev) => { ev.preventDefault(); await DB.leave(); dbState = await DB.init(); render(); };
     U.$('#lu').focus();
   }
 
-  function start() {
-    DB.init();
+  let dbState = 'loading';
+  async function start() {
     applyTheme();
-    Auth.restore();
-    if (Auth.user()) { try { Svc.runAllRecurring(); } catch (e) { console.warn(e); } }
     window.addEventListener('hashchange', render);
+    try { dbState = await DB.init(); } catch (e) { console.error(e); dbState = 'error'; App._err = e.message; }
+    afterReady();
+  }
+  function afterReady() {
+    if (dbState === 'ready') {
+      applyTheme();
+      Auth.restore();
+      if (Auth.user()) { try { Svc.runAllRecurring(); } catch (e) { console.warn(e); } }
+      if (!App._poll) {
+        App._poll = setInterval(() => DB.pollExternal(), 20000);
+        setInterval(() => { if (DB.mode === 'folder' && Auth.user()) Store.heartbeat(Auth.user().name); }, 60000);
+        Store.onStatus(paintStatus);
+        window.addEventListener('beforeunload', (ev) => { if (DB.mode === 'folder' && Store.busy()) { Store.flush(); ev.preventDefault(); ev.returnValue = ''; } });
+      }
+    }
     render();
   }
+  function paintStatus() {
+    const el = document.getElementById('save-status'); if (!el) return;
+    const st = Store.status;
+    const map = { saved: ['● Tersimpan ke folder', 'var(--ok)'], saving: ['● Menyimpan…', '#eab308'], error: ['● Gagal menyimpan!', 'var(--danger)'], conflict: ['● Konflik data', 'var(--danger)'], idle: ['● Terhubung ke folder', 'var(--ok)'] };
+    const [t, c] = map[st] || map.idle;
+    el.textContent = t; el.style.color = c; el.title = 'Folder database: ' + Store.folderName;
+  }
+
+  // ---------- Layar penyiapan database ----------
+  function renderSetup(root) {
+    const st = dbState;
+    const hero = `<section class="login-hero"><div class="brand-mark"><div class="logo">M</div><div>CV. METHA</div></div>
+      <div><h1>Sistem Manajemen <span class="gold">Penagihan</span></h1><p>Database disimpan sebagai file di folder komputer Anda (mis. <b>D:\\METHA-Database</b>). Folder ini bisa diletakkan di Google Drive / OneDrive agar otomatis tercadang.</p></div>
+      <p class="small" style="color:#8fa2bf">Gunakan Google Chrome atau Microsoft Edge di laptop/PC.</p></section>`;
+    let body = '';
+    if (st === 'loading') body = '<p class="muted">Memuat…</p>';
+    else if (st === 'unsupported') body = `<h2>Browser belum didukung</h2><p class="muted">Penyimpanan database ke folder hanya tersedia di <b>Google Chrome</b> atau <b>Microsoft Edge</b> versi terbaru pada laptop/PC (bukan HP, Firefox, atau Safari).</p>
+      <button class="btn" id="demo" style="margin-top:12px">Coba versi demo (data contoh di browser)</button>`;
+    else if (st === 'permission') body = `<h2>Hubungkan ke folder database</h2><p class="muted">Demi keamanan, browser meminta izin ulang setiap kali aplikasi dibuka.</p>
+      <button class="btn primary" id="reconnect" style="width:100%;padding:11px;margin-top:10px">📁 Izinkan akses folder database</button>
+      <button class="btn ghost" id="pick" style="width:100%;margin-top:8px">Pilih folder lain</button>`;
+    else if (st === 'new') body = `<h2>Buat database baru</h2><p class="muted" style="margin-top:0">Folder <b>${U.esc(Store.folderName)}</b> masih kosong. Isi data berikut untuk membuat database dan akun administrator.</p>
+      <form id="newdb" class="form-grid" style="grid-template-columns:1fr;gap:10px">
+        <div class="field"><label>Nama perusahaan</label><input class="input" name="companyName" value="CV. METHA" required></div>
+        <div class="field"><label>Kode singkat untuk nomor dokumen</label><input class="input" name="code" value="METHA" maxlength="12"></div>
+        <div class="field"><label>Nama lengkap administrator</label><input class="input" name="adminName" required></div>
+        <div class="field"><label>Nama pengguna (untuk masuk)</label><input class="input" name="username" autocomplete="username" required></div>
+        <div class="field"><label>Kata sandi</label><input class="input" type="password" name="pw" autocomplete="new-password" required><span class="hint">Minimal 8 karakter, kombinasi huruf dan angka</span></div>
+        <div class="field"><label>Ulangi kata sandi</label><input class="input" type="password" name="pw2" autocomplete="new-password" required></div>
+        <button class="btn primary" type="submit" style="padding:11px">Buat database</button>
+        <button class="btn ghost" type="button" id="pick">Pilih folder lain</button></form>`;
+    else body = `<h2>Siapkan database</h2><p class="muted">Pilih folder tempat menyimpan database:</p>
+      <ul class="muted small" style="padding-left:18px;line-height:1.7"><li><b>Folder kosong</b> → membuat database baru</li><li><b>Folder yang sudah berisi</b> <code>${Store.FILE}</code> → membuka database yang ada</li></ul>
+      <button class="btn primary" id="pick" style="width:100%;padding:11px">📁 Pilih folder database</button>
+      <div class="demo-box">Ingin mencoba dulu? <a href="#" id="demo">Buka versi demo dengan data contoh</a> (tersimpan di browser, bukan di folder).</div>
+      ${st === 'error' ? `<div class="alert danger" style="margin-top:12px">Gagal membuka database: ${U.esc(App._err || '')}</div>` : ''}`;
+    root.innerHTML = `<div class="login-wrap">${hero}<section class="login-panel"><div class="login-card">${body}<div class="alert danger hidden" id="setup-err" style="margin-top:12px"></div></div></section></div>`;
+    const fail = (e) => { if (e && e.name === 'AbortError') return; const a = U.$('#setup-err'); a.textContent = e.message || String(e); a.classList.remove('hidden'); };
+    const pick = U.$('#pick'); if (pick) pick.onclick = async () => { try { dbState = await DB.connect('pick'); afterReady(); } catch (e) { fail(e); } };
+    const rc = U.$('#reconnect'); if (rc) rc.onclick = async () => { try { dbState = await DB.connect('saved'); afterReady(); } catch (e) { fail(e); } };
+    const demo = U.$('#demo'); if (demo) demo.onclick = async (ev) => { ev.preventDefault(); DB.startDemo(); dbState = await DB.init(); afterReady(); };
+    const nf = U.$('#newdb'); if (nf) nf.onsubmit = async (ev) => {
+      ev.preventDefault(); const d = U.formData(nf); const btn = U.$('button[type=submit]', nf);
+      try {
+        if (!d.companyName || !d.adminName) throw new Error('Nama perusahaan dan nama administrator wajib diisi');
+        if (!/^[a-z0-9._-]{3,30}$/i.test(d.username)) throw new Error('Nama pengguna 3–30 karakter (huruf, angka, titik, garis bawah)');
+        if (d.pw.length < 8 || !/[A-Za-z]/.test(d.pw) || !/\d/.test(d.pw)) throw new Error('Kata sandi minimal 8 karakter dengan huruf dan angka');
+        if (d.pw !== d.pw2) throw new Error('Konfirmasi kata sandi tidak sama');
+        btn.disabled = true; btn.textContent = 'Membuat database…';
+        const passHash = await Auth.hash(d.pw);
+        await DB.createInFolder({ companyName: d.companyName, code: (d.code || 'METHA').toUpperCase().replace(/[^A-Z0-9-]/g, ''), adminName: d.adminName, username: d.username, passHash });
+        dbState = 'ready'; afterReady(); U.toast('Database dibuat. Silakan masuk.', 'ok');
+      } catch (e) { fail(e); btn.disabled = false; btn.textContent = 'Buat database'; }
+    };
+  }
+
   return { start, render, go, chart };
 })();
 

@@ -79,7 +79,7 @@
         <div class="field"><label>Nominal utang <span class="req">*</span></label><input class="input" name="amount" data-money value="${e(o.amount || 0)}"></div>
         <div class="field"><label>Jatuh tempo</label><input class="input" type="date" name="dueDate" value="${e(o.dueDate || '')}"></div>
         <div class="field full"><label>Keterangan asal utang</label><textarea class="input" name="note">${e(o.note || '')}</textarea></div>
-        <div class="field full"><label>Lampiran bukti transaksi sebelumnya (maks. 800 KB)</label><input class="input" type="file" id="att" accept="image/*,.pdf">${o.attachment ? `<span class="hint">Saat ini: ${e(o.attachment.name)}</span>` : ''}</div></form>`,
+        <div class="field full"><label>Lampiran bukti transaksi sebelumnya (maks. 2 MB)</label><input class="input" type="file" id="att" accept="image/*,.pdf">${o.attachment ? `<span class="hint">Saat ini: ${e(o.attachment.name)}</span>` : ''}</div></form>`,
       onOpen: (m) => U.bindMoney(m),
       buttons: [{ label: 'Batal' }, { label: 'Simpan', cls: 'primary', onClick: async (m) => { const d = U.formData(U.$('form', m)); if (!d.dueDate) d.dueDate = d.date; const f = U.$('#att', m).files[0]; if (f) d.attachment = await U.fileToDataURL(f); Svc.saveOpeningBalance(d, o.id); U.toast('Saldo awal tersimpan', 'ok'); onSaved(); } }],
     });

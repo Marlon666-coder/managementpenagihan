@@ -218,7 +218,9 @@
       const autos = DB.autoBackups();
       const kb = Math.round(DB.storageUsage() / 1024);
       el.innerHTML = `${UI.head('Cadangan Database', 'Pencadangan, pengujian dan pemulihan data')}
-        <div class="alert warn">Data aplikasi tersimpan di browser perangkat ini (localStorage). Lakukan pencadangan rutin dan simpan berkasnya di tempat aman (Google Drive, flashdisk). Data tidak otomatis tersinkron antar perangkat.</div>
+        ${DB.mode === 'folder' ? `<div class="alert info">Database tersimpan di folder <b>${e(Store.folderName)}</b> sebagai berkas <code>${Store.FILE}</code>. Cadangan otomatis harian disimpan di subfolder <code>${Store.BACKUP_DIR}/</code> (14 hari terakhir). Untuk keamanan ekstra, letakkan folder ini di Google Drive/OneDrive atau salin berkala ke flashdisk.
+          <div style="margin-top:8px"><button class="btn sm" id="switchdir">Ganti / putuskan folder database</button></div></div>`
+          : `<div class="alert warn"><b>MODE DEMO</b> — data contoh tersimpan di browser ini saja. Untuk pemakaian sungguhan, simpan database di folder komputer. <button class="btn sm" id="tofolder" style="margin-left:6px">Mulai pakai sungguhan →</button></div>`}
         <div class="grid g3">
           <div class="card"><div class="card-h"><h3>1. Unduh cadangan</h3></div><div class="card-b"><p class="muted">Seluruh data (termasuk lampiran & pengaturan) dalam satu berkas JSON dengan checksum SHA-256.</p><button class="btn primary" id="dl">⬇️ Unduh cadangan sekarang</button></div></div>
           <div class="card"><div class="card-h"><h3>2. Uji pemulihan</h3></div><div class="card-b"><p class="muted">Periksa keutuhan berkas cadangan (checksum, struktur tabel, referensi data, nomor ganda) tanpa mengubah data.</p><input type="file" class="input" id="vf" accept=".json,application/json"></div></div>
@@ -227,11 +229,11 @@
         <div id="vres" style="margin-top:16px"></div>
         <div class="grid g2" style="margin-top:16px;align-items:start">
           <div class="card"><div class="card-h"><h3>Cadangan otomatis harian</h3><div class="actions"><button class="btn sm" id="now">Buat sekarang</button></div></div><div class="card-b" style="padding-top:4px">
-            ${autos.map((a, i) => `<div class="list-row"><div class="grow"><span class="t">${U.d(a.date)}</span><div class="s">${U.fmtDT(a.at)} · ${a.data.invoices.length} faktur · ${a.data.payments.length} pembayaran (tanpa lampiran)</div></div><button class="btn sm" data-ra="${i}">Pulihkan</button></div>`).join('') || '<p class="muted">Belum ada cadangan otomatis.</p>'}</div></div>
+            ${DB.mode === 'folder' ? '<div id="fbk"><p class="muted">Memuat daftar cadangan…</p></div>' : autos.map((a, i) => `<div class="list-row"><div class="grow"><span class="t">${U.d(a.date)}</span><div class="s">${U.fmtDT(a.at)} · ${a.data.invoices.length} faktur · ${a.data.payments.length} pembayaran (tanpa lampiran)</div></div><button class="btn sm" data-ra="${i}">Pulihkan</button></div>`).join('') || '<p class="muted">Belum ada cadangan otomatis.</p>'}</div></div>
           <div class="card"><div class="card-h"><h3>Penyimpanan & data</h3></div><div class="card-b">
-            <div class="summary-box"><div class="r"><span>Ukuran data</span><b>${kb.toLocaleString('id-ID')} KB</b></div><div class="r"><span>Kapasitas browser (umum)</span><span>± 5.000 KB</span></div>
+            <div class="summary-box"><div class="r"><span>Ukuran data</span><b>${kb.toLocaleString('id-ID')} KB</b></div>${DB.mode === 'demo' ? '<div class="r"><span>Kapasitas browser (umum)</span><span>± 5.000 KB</span></div>' : ''}
               ${DB.COLLECTIONS.filter(c => !['auditLogs', 'notifLog'].includes(c)).map(c => `<div class="r small"><span>${c}</span><span>${DB.s[c].length}</span></div>`).join('')}</div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn danger" id="wipe">Kosongkan data transaksi</button><button class="btn" id="demo">Muat ulang data simulasi</button></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn danger" id="wipe">Kosongkan data transaksi</button>${DB.mode === 'demo' ? '<button class="btn" id="demo">Muat ulang data simulasi</button>' : ''}</div>
             <p class="hint">“Kosongkan data transaksi” menghapus faktur, pembayaran, dll. namun mempertahankan pelanggan, barang/jasa, pengguna dan pengaturan — cocok sebelum aplikasi dipakai sungguhan.</p></div></div></div>`;
       const showVerify = (res, title) => {
         U.$('#vres').innerHTML = `<div class="card"><div class="card-h"><h3>${title}</h3>${res.ok ? UI.pill('LULUS', 'b-lunas') : UI.pill('GAGAL', 'b-lewat')}</div><div class="card-b">
@@ -248,10 +250,18 @@
         DB.autoBackup(true); DB.restore(res.obj); DB.tx(() => DB.log('Pulihkan', 'Database', f.name, 'Data dipulihkan dari cadangan'));
         U.toast('Data berhasil dipulihkan', 'ok'); Auth.logout('Data dipulihkan. Silakan masuk kembali.');
       };
-      U.$('#now').onclick = () => { DB.autoBackup(true); U.toast('Cadangan otomatis dibuat', 'ok'); App.render(); };
+      U.$('#now').onclick = () => { DB.autoBackup(true); U.toast('Cadangan dibuat', 'ok'); setTimeout(() => App.render(), 600); };
+      const sw = U.$('#switchdir'); if (sw) sw.onclick = async () => { if (await U.confirm('Putuskan aplikasi dari folder database ini? Data di folder tetap aman; Anda dapat memilih folder lain atau folder yang sama lagi.')) { await Store.flush(); await DB.leave(); location.hash = '#/'; location.reload(); } };
+      const tf = U.$('#tofolder'); if (tf) tf.onclick = async () => { await DB.leave(); location.hash = '#/'; location.reload(); };
+      const fbk = U.$('#fbk');
+      if (fbk) Store.listBackups().then(list => {
+        fbk.innerHTML = list.map((b, i) => `<div class="list-row"><div class="grow"><span class="t">${e(b.name)}</span><div class="s">${U.fmtDT(new Date(b.modified).toISOString())} · ${Math.round(b.size / 1024).toLocaleString('id-ID')} KB</div></div><button class="btn sm" data-fb="${i}">Uji</button> <button class="btn sm" data-fr="${i}">Pulihkan</button></div>`).join('') || '<p class="muted">Belum ada cadangan.</p>';
+        U.$$('[data-fb]', fbk).forEach(b => b.onclick = async () => { const it = list[+b.dataset.fb]; const res = await DB.verifyBackup(await (await it.handle.getFile()).text()); showVerify(res, 'Hasil uji pemulihan — ' + e(it.name)); });
+        U.$$('[data-fr]', fbk).forEach(b => b.onclick = async () => { const it = list[+b.dataset.fr]; const res = await DB.verifyBackup(await (await it.handle.getFile()).text()); showVerify(res, 'Pemeriksaan — ' + e(it.name)); if (!res.ok) return U.toast('Cadangan tidak lulus uji, pemulihan dibatalkan', 'err'); if (!(await U.confirm(`Ganti seluruh data saat ini dengan cadangan <b>${e(it.name)}</b>?`, 'Pulihkan', 'Pulihkan', 'danger'))) return; DB.autoBackup(true); DB.restore(res.obj); DB.tx(() => DB.log('Pulihkan', 'Database', it.name, 'Dari cadangan folder')); await Store.flush(); Auth.logout('Data dipulihkan. Silakan masuk kembali.'); });
+      });
       U.$$('[data-ra]', el).forEach(b => b.onclick = async () => { const a = autos[+b.dataset.ra]; if (await U.confirm(`Pulihkan data dari cadangan otomatis ${U.d(a.date)}? Lampiran & gambar tidak termasuk.`, 'Pulihkan', 'Pulihkan', 'danger')) { DB.restore({ data: a.data }); DB.tx(() => DB.log('Pulihkan', 'Database', U.d(a.date), 'Dari cadangan otomatis')); Auth.logout('Data dipulihkan. Silakan masuk kembali.'); } });
       U.$('#wipe').onclick = async () => { if (await U.confirm('Hapus seluruh data transaksi (faktur, pembayaran, kontrak, saldo awal, pengeluaran, dll.)? Unduh cadangan terlebih dahulu!', 'Kosongkan data', 'Kosongkan', 'danger')) { DB.autoBackup(true); DB.wipe(); U.toast('Data transaksi dikosongkan', 'ok'); App.render(); } };
-      U.$('#demo').onclick = async () => { if (await U.confirm('Ganti seluruh data dengan data simulasi awal? Data saat ini akan hilang.', 'Data simulasi', 'Ganti', 'danger')) { DB.autoBackup(true); DB.reset(); Auth.logout('Data simulasi dimuat ulang. Silakan masuk kembali.'); } };
+      const dm = U.$('#demo'); if (dm) dm.onclick = async () => { if (await U.confirm('Ganti seluruh data dengan data simulasi awal? Data saat ini akan hilang.', 'Data simulasi', 'Ganti', 'danger')) { DB.autoBackup(true); DB.reset(); Auth.logout('Data simulasi dimuat ulang. Silakan masuk kembali.'); } };
     },
   };
 

@@ -160,7 +160,7 @@ const Reports = (() => {
         <div class="field"><label>Nominal <span class="req">*</span></label><input class="input" name="amount" data-money value="${e(x.amount || 0)}"></div>
         <div class="field"><label>Metode</label><select class="input" name="method">${U.opt(['Tunai', 'Transfer', 'QRIS', 'Lainnya'], x.method || 'Tunai')}</select></div>
         <div class="field"><label>Sumber dana</label><select class="input" name="bankAccountId">${UI.bankOptions(x.bankAccountId)}</select></div>
-        <div class="field"><label>Bukti (maks. 800 KB)</label><input class="input" type="file" id="att" accept="image/*,.pdf"></div>
+        <div class="field"><label>Bukti (maks. 2 MB)</label><input class="input" type="file" id="att" accept="image/*,.pdf"></div>
         <div class="field full"><label>Catatan</label><input class="input" name="note" value="${e(x.note || '')}"></div></form>`,
       onOpen: (m) => U.bindMoney(m),
       buttons: [{ label: 'Batal' }, { label: 'Simpan', cls: 'primary', onClick: async (m) => {

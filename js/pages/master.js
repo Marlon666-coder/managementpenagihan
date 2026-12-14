@@ -199,7 +199,7 @@
         <div class="field"><label>Status</label><select class="input" name="status">${U.opt(['Aktif', 'Selesai', 'Dibatalkan'], k.status || 'Aktif')}</select></div>
         <div class="field full"><label>Rincian kontrak</label><div id="items"></div></div>
         <div class="field full"><label>Catatan</label><textarea class="input" name="notes" rows="2">${e(k.notes)}</textarea></div>
-        <div class="field full"><label>Lampiran kontrak (PDF/gambar, maks. 800 KB)</label><input class="input" type="file" id="att" accept=".pdf,image/*">${k.attachment ? `<span class="hint">Lampiran saat ini: ${e(k.attachment.name)}</span>` : ''}</div></form>`,
+        <div class="field full"><label>Lampiran kontrak (PDF/gambar, maks. 2 MB)</label><input class="input" type="file" id="att" accept=".pdf,image/*">${k.attachment ? `<span class="hint">Lampiran saat ini: ${e(k.attachment.name)}</span>` : ''}</div></form>`,
       onOpen: (m) => { ed = UI.itemsEditor(U.$('#items', m), k, { noExtra: true, noGlobalDisc: true }); },
       buttons: [{ label: 'Batal' }, { label: 'Simpan', cls: 'primary', onClick: async (m) => {
         const d = { ...U.formData(U.$('form', m)), ...ed.value() };
