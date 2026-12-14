@@ -6,7 +6,81 @@ Aplikasi web pengelolaan **faktur, pembayaran, dan piutang pelanggan** CV. METHA
 
 ---
 
-## Cara memakai
+## Mode online — gratis, disarankan
+
+Data disimpan di **Supabase** (PostgreSQL, paket gratis), aplikasi tetap di **GitHub Pages**, cadangan dibuat oleh **GitHub Actions**. Bisa dibuka dari **laptop dan HP**, oleh **banyak pengguna sekaligus**.
+
+**Yang dijaga server**
+- Setiap perubahan dikirim sebagai satu transaksi dan **divalidasi ulang di server**:
+  - hak akses per peran;
+  - total faktur dihitung ulang;
+  - alokasi pembayaran tidak boleh melebihi nominal atau sisa tagihan;
+  - faktur dan pembayaran yang sudah terbit tidak bisa diubah atau dihapus;
+  - nomor dokumen tidak boleh ganda;
+  - nomor urut tidak boleh mundur;
+  - saldo kredit tidak boleh negatif.
+- Tabel tidak bisa diakses langsung dari internet (RLS). Akses hanya lewat fungsi server.
+- Setiap perubahan tercatat permanen di `server_log`.
+
+**Login dan akun**
+- Login memakai **Supabase Auth**. Kata sandi di-hash bcrypt di server.
+- **Verifikasi dua langkah (TOTP)** tersedia. Jika aktif, server mewajibkannya.
+- Administrator bisa mengatur ulang kata sandi atau mematikan 2FA pengguna lain langsung dari aplikasi.
+
+**Fitur tambahan**
+- **Lampiran** disimpan privat di Supabase Storage.
+- **Portal pelanggan**: tautan rahasia supaya pelanggan bisa melihat tagihannya sendiri tanpa login.
+- **Cadangan otomatis setiap malam** (terenkripsi AES-256), lalu **diuji pemulihannya** ke database percobaan secara otomatis.
+
+### Langkah pemasangan (±15 menit, sekali saja)
+1. **Buat proyek Supabase.** Daftar di [supabase.com](https://supabase.com) → *New project*.
+   - Pilih region **Southeast Asia (Singapore)**.
+   - Catat **Database password**-nya.
+2. **Jalankan skrip database.**
+   - Buka *SQL Editor* → *New query*.
+   - Tempel seluruh isi [`supabase/schema.sql`](supabase/schema.sql), lalu klik **Run** sampai muncul *"Skrip METHA berhasil dijalankan"*.
+3. **Atur login.** Buka *Authentication → Sign In / Providers → Email*.
+   - **Matikan "Confirm email"** supaya akun yang dibuat administrator langsung bisa dipakai.
+   - Biarkan *"Allow new users to sign up"* aktif. Pendaftar tanpa undangan otomatis nonaktif tanpa peran.
+4. **Atur alamat situs.** Di *Authentication → URL Configuration*, isi *Site URL* dengan `https://marlon666-coder.github.io/managementpenagihan/`.
+5. **Sambungkan aplikasi.** Buka *Project Settings → API*, salin **Project URL** dan **anon / publishable key**. Lalu pilih salah satu:
+   - isi keduanya di `config.js` lalu commit (semua perangkat otomatis tersambung), atau
+   - buka aplikasi → **Online (Supabase)** → tempel keduanya.
+
+   **Jangan pernah** memakai *service_role / secret key* di aplikasi.
+6. **Buat akun administrator pertama.** Buka aplikasi, lalu isi formulir *Buat akun administrator* (akun pertama otomatis menjadi admin). Pengguna lain dibuat dari menu **Manajemen Pengguna**.
+7. **Aktifkan cadangan otomatis.** Di repositori GitHub, buka *Settings → Secrets and variables → Actions → New repository secret*:
+   - `SUPABASE_DB_URL`: dari Supabase klik **Connect** → *Session pooler* → salin URI, lalu ganti `[YOUR-PASSWORD]` dengan password database.
+   - `BACKUP_PASSPHRASE`: kata sandi panjang buatan sendiri untuk mengenkripsi cadangan. **Simpan juga di tempat aman.**
+
+   Uji sekali lewat *Actions → Cadangan database harian → Run workflow*.
+
+### Memindahkan data dari mode folder/demo
+Di mode lama, buka **Cadangan Database → Unduh cadangan**. Lalu di mode online, buka **Cadangan Database → Pulihkan data** dan pilih berkas tersebut. Akun pengguna tidak ikut dipindah; buat ulang di Manajemen Pengguna.
+
+### Memulihkan cadangan otomatis
+Unduh artifact dari tab *Actions*, lalu jalankan:
+```bash
+gpg -d metha-2026-12-31.dump.gpg > metha.dump          # masukkan BACKUP_PASSPHRASE
+pg_restore --clean --if-exists --no-owner -d "$SUPABASE_DB_URL" metha.dump
+```
+
+### Pemulihan akun administrator (jika lupa kata sandi)
+Pemilik akun Supabase membuka **SQL Editor** dan menjalankan:
+```sql
+update auth.users set encrypted_password = extensions.crypt('KataSandiBaru123', extensions.gen_salt('bf'))
+ where email = 'email-admin@contoh.com';
+delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'email-admin@contoh.com'); -- jika 2FA ikut hilang
+```
+
+### Batasan paket gratis
+- **Berhenti sementara saat tidak dipakai.** Proyek Supabase gratis dijeda bila tidak dipakai 1 minggu. Cadangan harian ikut mengakses database setiap malam, jadi biasanya tetap aktif. Bila terjeda, cukup klik *Restore* di dashboard Supabase.
+- **Kapasitas gratis**: database 500 MB dan penyimpanan lampiran 1 GB.
+- **WhatsApp otomatis** dan **integrasi API bank** tetap memerlukan layanan berbayar. WhatsApp dikirim dengan satu klik (pesan siap kirim).
+
+---
+
+## Mode lokal (tanpa internet)
 
 ### Pemakaian sungguhan — database di folder komputer
 1. Buka aplikasi di **Google Chrome** atau **Microsoft Edge** (laptop/PC).

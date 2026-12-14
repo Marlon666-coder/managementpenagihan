@@ -161,6 +161,7 @@ const U = (() => {
   async function fileToDataURL(file, maxKB = 2048, opts = {}) {
     if (!file) return null;
     if (file.size > maxKB * 1024) throw new Error(`Ukuran berkas maksimal ${maxKB >= 1024 ? (maxKB / 1024) + ' MB' : maxKB + ' KB'}`);
+    if (!opts.inline && typeof DB !== 'undefined' && DB.mode === 'cloud') return { name: file.name, type: file.type, size: file.size, file: await Cloud.upload(file) };
     if (!opts.inline && typeof DB !== 'undefined' && DB.mode === 'folder') {
       const path = await Store.saveAttachment(file, file.name);
       return { name: file.name, type: file.type, size: file.size, file: path };
@@ -178,6 +179,7 @@ const U = (() => {
     if (!w) return toast('Popup diblokir browser', 'err');
     try {
       let url = att.data;
+      if (att.file && att.file.startsWith('sb:')) { w.location.href = await Cloud.signedUrl(att.file); return; }
       if (att.file) { const f = await Store.readAttachment(att.file); url = URL.createObjectURL(new Blob([f], { type: att.type || f.type })); }
       if (!url) throw new Error(att.omitted ? 'Lampiran tidak disertakan pada cadangan otomatis' : 'Lampiran tidak ditemukan');
       if (att.file) { w.location.href = url; return; }

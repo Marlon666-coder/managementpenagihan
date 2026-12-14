@@ -305,6 +305,9 @@ const App = (() => {
     const { parts, query } = parse();
     const root = document.getElementById('app');
     if (parts[0] === 'verifikasi') { root.innerHTML = `<div style="max-width:720px;margin:40px auto;padding:16px">${Pages.verifikasi.render(query)}</div>`; return; }
+    if (parts[0] === 'portal') { root.innerHTML = `<div style="max-width:860px;margin:0 auto;padding:16px" id="page"></div>`; Pages.portal.render(U.$('#page'), query); return; }
+    if (dbState === 'cloud') { root.innerHTML = '<div class="empty" style="padding-top:30vh"><b>Menghubungkan ke server…</b></div>'; return; }
+    if (dbState === 'cloud-login') return renderCloudLogin(root);
     if (dbState !== 'ready') return renderSetup(root);
     if (!Auth.user()) return renderLogin(root);
     if (!parts.length || parts[0] === 'masuk') return go(Auth.can('dashboard.view') ? '#/dasbor' : '#/faktur');
@@ -336,7 +339,7 @@ const App = (() => {
           <div class="title">${U.esc(page ? page.title : 'Halaman tidak ditemukan')}</div>
           <button class="search-trigger" id="search-btn" type="button" aria-label="Cari">${icon('search', 17)}<span class="st-txt">Cari pelanggan, faktur, menu…</span><kbd>Ctrl K</kbd></button>
           <div class="spacer"></div>
-          ${DB.mode === 'folder' ? '<span class="save-pill" id="save-status"></span>' : '<a class="badge b-belum" href="#/cadangan" title="Data contoh tersimpan di browser">Mode demo</a>'}
+          ${DB.mode === 'folder' || DB.mode === 'cloud' ? '<span class="save-pill" id="save-status"></span>' : '<a class="badge b-belum" href="#/cadangan" title="Data contoh tersimpan di browser">Mode demo</a>'}
           <span class="muted small" style="white-space:nowrap" id="clock"></span>
           <a href="#/notifikasi" class="btn ghost icon-btn bell" title="Notifikasi" aria-label="Notifikasi">${icon('bell', 19)}${notifCount ? `<span class="n">${notifCount > 99 ? '99+' : notifCount}</span>` : ''}</a>
           <button class="btn ghost icon-btn" id="theme-btn" title="Tema terang/gelap" aria-label="Ganti tema">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 19)}</button>
@@ -435,15 +438,19 @@ const App = (() => {
     applyTheme();
     window.addEventListener('hashchange', render);
     try { dbState = await DB.init(); } catch (e) { console.error(e); dbState = 'error'; App._err = e.message; }
+    if (dbState === 'cloud') { render(); try { dbState = (await Auth.cloudRestore()) ? 'ready' : 'cloud-login'; } catch (e) { dbState = 'cloud-login'; } }
     afterReady();
   }
+  function toCloudLogin(reason) { dbState = 'cloud-login'; location.hash = '#/masuk'; render(); if (reason) U.toast(reason); }
   function afterReady() {
     if (dbState === 'ready') {
       applyTheme();
-      Auth.restore();
-      if (Auth.user()) { try { Svc.runAllRecurring(); } catch (e) { console.warn(e); } }
+      if (DB.mode !== 'cloud') Auth.restore();
+      if (Auth.user() && Auth.can('invoice.issue')) { try { Svc.runAllRecurring(); } catch (e) { console.warn(e); } }
       if (!App._poll) {
-        App._poll = setInterval(() => DB.pollExternal(), 20000);
+        App._poll = setInterval(() => DB.pollExternal(), DB.mode === 'cloud' ? 15000 : 20000);
+        if (typeof Cloud !== 'undefined') Cloud.onStatus(paintStatus);
+        window.addEventListener('beforeunload', (ev) => { if (DB.mode === 'cloud' && !Cloud.idle()) { ev.preventDefault(); ev.returnValue = ''; } });
         setInterval(() => { if (DB.mode === 'folder' && Auth.user()) Store.heartbeat(Auth.user().name); }, 60000);
         Store.onStatus(paintStatus);
         window.addEventListener('beforeunload', (ev) => { if (DB.mode === 'folder' && Store.busy()) { Store.flush(); ev.preventDefault(); ev.returnValue = ''; } });
@@ -453,22 +460,112 @@ const App = (() => {
   }
   function paintStatus() {
     const el = document.getElementById('save-status'); if (!el) return;
-    const st = Store.status;
-    const map = { saved: ['● Tersimpan', 'var(--ok)'], saving: ['● Menyimpan…', '#c98a0a'], error: ['● Gagal menyimpan', 'var(--danger)'], conflict: ['● Konflik data', 'var(--danger)'], idle: ['● Terhubung', 'var(--ok)'] };
+    const st = DB.mode === 'cloud' ? Cloud.status : Store.status;
+    const map = { saved: ['● Tersimpan', 'var(--ok)'], saving: ['● Menyimpan…', '#c98a0a'], error: ['● Gagal menyimpan', 'var(--danger)'], conflict: ['● Konflik data', 'var(--danger)'], idle: [DB.mode === 'cloud' ? '● Online' : '● Terhubung', 'var(--ok)'] };
     const [t, c] = map[st] || map.idle;
-    el.textContent = t; el.style.color = c; el.title = 'Folder database: ' + Store.folderName; el.classList.toggle('saving', st === 'saving');
+    el.textContent = t; el.style.color = c; el.title = DB.mode === 'cloud' ? 'Tersambung ke server Supabase' : 'Folder database: ' + Store.folderName; el.classList.toggle('saving', st === 'saving');
+  }
+
+  // ---------- Mode online: konfigurasi server ----------
+  function cloudConfigForm(onDone) {
+    const c = Cloud.config() || {};
+    U.modal({ title: 'Hubungkan ke Supabase', size: 'sm',
+      body: `<p class="muted" style="margin-top:0">Buka proyek Supabase Anda → <b>Project Settings → API</b>, lalu salin dua nilai berikut. Keduanya memang aman dipakai di aplikasi web.</p>
+        <form class="form-grid" style="grid-template-columns:1fr"><div class="field"><label>Project URL</label><input class="input" name="url" placeholder="https://xxxxxxxx.supabase.co" value="${U.esc(c.url || '')}"></div>
+        <div class="field"><label>Anon / publishable key</label><textarea class="input" name="key" rows="3" placeholder="eyJhbGciOi… atau sb_publishable_…">${U.esc(c.key || '')}</textarea><span class="hint">Jangan memakai <i>service_role</i> / <i>secret key</i>.</span></div></form>
+        <div class="alert danger hidden" id="cc-err"></div>`,
+      buttons: [{ label: 'Batal' }, { label: 'Hubungkan', cls: 'primary', onClick: async (m) => {
+        const d = U.formData(U.$('form', m));
+        if (!/^https:\/\/[a-z0-9-]+\.supabase\.(co|in)\/?$/i.test(d.url)) throw new Error('Project URL harus seperti https://xxxx.supabase.co');
+        if (/service_role|sb_secret_/i.test(d.key) || (d.key.split('.').length === 3 && /service_role/.test(atob(d.key.split('.')[1] || '') || ''))) throw new Error('Itu kunci rahasia (service_role). Gunakan anon / publishable key.');
+        Cloud.saveConfig(d.url, d.key);
+        try { await Cloud.appStatus(); }
+        catch (e) { Cloud.clearConfig(); throw new Error(/function|app_status|404|PGRST/i.test(e.message) ? 'Terhubung, tetapi skrip database belum dijalankan. Jalankan supabase/schema.sql di SQL Editor Supabase.' : e.message); }
+        U.toast('Terhubung ke Supabase', 'ok'); onDone();
+      } }] });
+  }
+
+  async function renderCloudLogin(root) {
+    root.innerHTML = `<div class="login-wrap"><section class="login-hero"><div class="brand-mark"><div class="logo">M</div><div id="cl-co">CV. METHA</div></div>
+      <div><h1>Sistem manajemen penagihan</h1><p>Mode online: data tersimpan aman di server dan bisa dibuka dari laptop maupun HP oleh beberapa pengguna sekaligus.</p></div>
+      <p class="small" style="color:#8597b3">Tersambung ke Supabase</p></section><section class="login-panel"><div class="login-card" id="cl-card"><p class="muted">Menghubungkan ke server…</p></div></section></div>`;
+    const card = U.$('#cl-card');
+    let st;
+    try { st = await Cloud.appStatus(); }
+    catch (e) {
+      if (!document.body.contains(card)) return;
+      card.innerHTML = `<h2>Tidak dapat terhubung</h2><div class="alert danger">${U.esc(e.message)}</div><button class="btn primary" id="retry">Coba lagi</button> <button class="btn" id="cfg">Ubah konfigurasi server</button>`;
+      U.$('#retry').onclick = () => render(); U.$('#cfg').onclick = () => cloudConfigForm(() => render()); return;
+    }
+    if (!document.body.contains(card)) return;
+    if (st.company) U.$('#cl-co').textContent = st.company;
+    const footer = `<div class="demo-box">Server: ${U.esc((Cloud.config() || {}).url || '')}${Cloud.config() && !Cloud.config().fixed ? ' · <a href="#" id="leave">ganti server / mode</a>' : ''}</div>`;
+    const done = async () => {
+      dbState = 'ready'; Notif.ask();
+      if (Auth.can('invoice.issue')) { const n = Svc.runAllRecurring(); if (n) U.toast(`${n} faktur berkala dibuat otomatis`, 'ok'); }
+      afterReady(); go(Auth.can('dashboard.view') ? '#/dasbor' : '#/faktur');
+    };
+    if (!st.hasUsers) {
+      card.innerHTML = `<h2>Buat akun administrator</h2><p class="muted" style="margin-top:0">Server masih kosong. Akun pertama otomatis menjadi administrator.</p>
+        <form id="adm" class="form-grid" style="grid-template-columns:1fr;gap:10px">
+          <div class="field"><label>Nama perusahaan</label><input class="input" name="companyName" value="CV. METHA"></div>
+          <div class="field"><label>Kode singkat untuk nomor dokumen</label><input class="input" name="code" value="METHA" maxlength="12"></div>
+          <div class="field"><label>Nama lengkap</label><input class="input" name="name" required></div>
+          <div class="field"><label>Nama pengguna</label><input class="input" name="username" autocomplete="username" required></div>
+          <div class="field"><label>Email</label><input class="input" type="email" name="email" autocomplete="email" required></div>
+          <div class="field"><label>Kata sandi</label><input class="input" type="password" name="pw" autocomplete="new-password" required><span class="hint">Minimal 8 karakter, huruf dan angka</span></div>
+          <div class="field"><label>Ulangi kata sandi</label><input class="input" type="password" name="pw2" autocomplete="new-password" required></div>
+          <button class="btn primary" type="submit" style="padding:11px">Buat akun & siapkan database</button></form>
+        <div class="alert danger hidden" id="cl-err" style="margin-top:12px"></div>${footer}`;
+      U.$('#adm').onsubmit = async (ev) => {
+        ev.preventDefault(); const d = U.formData(ev.target); const btn = U.$('button[type=submit]', ev.target); const err = U.$('#cl-err');
+        try {
+          if (!d.name) throw new Error('Nama wajib diisi');
+          if (!/^[a-z0-9._-]{3,30}$/i.test(d.username)) throw new Error('Nama pengguna 3–30 karakter (huruf, angka, titik, garis bawah)');
+          if (d.pw.length < 8 || !/[A-Za-z]/.test(d.pw) || !/\d/.test(d.pw)) throw new Error('Kata sandi minimal 8 karakter dengan huruf dan angka');
+          if (d.pw !== d.pw2) throw new Error('Konfirmasi kata sandi tidak sama');
+          btn.disabled = true; btn.textContent = 'Menyiapkan database…';
+          await Cloud.signUp(d.email, d.pw, { username: d.username.toLowerCase(), name: d.name });
+          await Auth.cloudFinish({ companyName: d.companyName, code: (d.code || 'METHA').toUpperCase().replace(/[^A-Z0-9-]/g, '') });
+          U.toast('Database online siap dipakai', 'ok'); await done();
+        } catch (e) { err.textContent = e.message; err.classList.remove('hidden'); btn.disabled = false; btn.textContent = 'Buat akun & siapkan database'; }
+      };
+    } else {
+      card.innerHTML = `<form id="cl-form"><h2>Masuk</h2><p class="muted" style="margin-top:0">Gunakan nama pengguna atau email dan kata sandi Anda.</p>
+        <div class="field" style="margin-top:18px"><label for="lu">Nama pengguna atau email</label><input class="input" id="lu" autocomplete="username" required></div>
+        <div class="field" style="margin-top:12px"><label for="lp">Kata sandi</label><input class="input" id="lp" type="password" autocomplete="current-password" required></div>
+        <div class="field hidden" id="otp-box" style="margin-top:12px"><label for="lo">Kode verifikasi dua langkah</label><input class="input" id="lo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 digit dari aplikasi Authenticator" style="letter-spacing:4px;font-size:18px;text-align:center"></div>
+        <div class="alert danger hidden" id="login-err" style="margin-top:12px"></div>
+        <button class="btn primary" style="width:100%;margin-top:16px;padding:11px" type="submit">Masuk</button>
+        <div style="text-align:right;margin-top:8px"><a href="#" id="forgot" class="small">Lupa kata sandi?</a></div></form>${footer}`;
+      let otpStep = false;
+      U.$('#cl-form').onsubmit = async (ev) => {
+        ev.preventDefault(); const btn = U.$('#cl-form button[type=submit]'); const err = U.$('#login-err');
+        btn.disabled = true; btn.textContent = 'Memeriksa…';
+        try { if (otpStep) await Auth.verify2FA(U.$('#lo').value); else await Auth.login(U.$('#lu').value, U.$('#lp').value); await done(); }
+        catch (e) {
+          if (e.need2fa) { otpStep = true; U.$('#otp-box').classList.remove('hidden'); U.$('#lu').readOnly = U.$('#lp').readOnly = true; err.classList.add('hidden'); btn.disabled = false; btn.textContent = 'Verifikasi & masuk'; U.$('#lo').focus(); return; }
+          err.textContent = e.message; err.classList.remove('hidden'); btn.disabled = false; btn.textContent = otpStep ? 'Verifikasi & masuk' : 'Masuk';
+        }
+      };
+      U.$('#forgot').onclick = (ev) => { ev.preventDefault(); U.modal({ title: 'Lupa kata sandi', size: 'sm', body: `<p style="margin-top:0">Minta <b>administrator</b> mengatur ulang kata sandi Anda di menu <b>Manajemen Pengguna → Ubah → Kata sandi baru</b>.</p><p class="muted">Jika administrator sendiri yang lupa, pemilik akun Supabase dapat mengatur ulang lewat <b>SQL Editor</b> Supabase memakai perintah di README (bagian <i>Pemulihan akun administrator</i>).</p>` }); };
+      U.$('#lu').focus();
+    }
+    const lv = U.$('#leave'); if (lv) lv.onclick = async (ev) => { ev.preventDefault(); if (await U.confirm('Putuskan aplikasi dari server ini di browser ini? Data di server tetap aman.')) { await DB.leave(); dbState = await DB.init(); render(); } };
   }
 
   // ---------- Layar penyiapan database ----------
   function renderSetup(root) {
     const st = dbState;
     const hero = `<section class="login-hero"><div class="brand-mark"><div class="logo">M</div><div>CV. METHA</div></div>
-      <div><h1>Sistem manajemen penagihan</h1><p>Database disimpan sebagai file di folder komputer Anda (mis. <b>D:\\METHA-Database</b>). Folder ini bisa diletakkan di Google Drive / OneDrive agar otomatis tercadang.</p></div>
-      <p class="small" style="color:#8fa2bf">Gunakan Google Chrome atau Microsoft Edge di laptop/PC.</p></section>`;
+      <div><h1>Sistem manajemen penagihan</h1><p>Simpan data secara <b>online</b> (gratis, bisa dari HP dan banyak pengguna sekaligus) atau di <b>folder komputer</b> untuk pemakaian tanpa internet.</p></div>
+      <p class="small" style="color:#8fa2bf">Faktur, pembayaran, dan piutang CV. METHA dalam satu aplikasi.</p></section>`;
     let body = '';
     if (st === 'loading') body = '<p class="muted">Memuat…</p>';
-    else if (st === 'unsupported') body = `<h2>Browser belum didukung</h2><p class="muted">Penyimpanan database ke folder hanya tersedia di <b>Google Chrome</b> atau <b>Microsoft Edge</b> versi terbaru pada laptop/PC (bukan HP, Firefox, atau Safari).</p>
-      <button class="btn" id="demo" style="margin-top:12px">Coba versi demo (data contoh di browser)</button>`;
+    else if (st === 'unsupported') body = `<h2>Siapkan database</h2><p class="muted">Pilih tempat menyimpan data:</p>
+      <button class="btn primary" id="go-cloud" style="width:100%;padding:12px;justify-content:flex-start">🌐 Online (Supabase, gratis) — bisa dari HP & banyak pengguna</button>
+      <p class="hint" style="margin-top:12px">Penyimpanan ke folder komputer hanya tersedia di Google Chrome/Microsoft Edge pada laptop/PC.</p>
+      <div class="demo-box">Ingin mencoba dulu? <a href="#" id="demo">Buka versi demo dengan data contoh</a>.</div>`;
     else if (st === 'permission') body = `<h2>Hubungkan ke folder database</h2><p class="muted">Demi keamanan, browser meminta izin ulang setiap kali aplikasi dibuka.</p>
       <button class="btn primary" id="reconnect" style="width:100%;padding:11px;margin-top:10px">📁 Izinkan akses folder database</button>
       <button class="btn ghost" id="pick" style="width:100%;margin-top:8px">Pilih folder lain</button>`;
@@ -482,16 +579,17 @@ const App = (() => {
         <div class="field"><label>Ulangi kata sandi</label><input class="input" type="password" name="pw2" autocomplete="new-password" required></div>
         <button class="btn primary" type="submit" style="padding:11px">Buat database</button>
         <button class="btn ghost" type="button" id="pick">Pilih folder lain</button></form>`;
-    else body = `<h2>Siapkan database</h2><p class="muted">Pilih folder tempat menyimpan database:</p>
-      <ul class="muted small" style="padding-left:18px;line-height:1.7"><li><b>Folder kosong</b> → membuat database baru</li><li><b>Folder yang sudah berisi</b> <code>${Store.FILE}</code> → membuka database yang ada</li></ul>
-      <button class="btn primary" id="pick" style="width:100%;padding:11px">📁 Pilih folder database</button>
-      <div class="demo-box">Ingin mencoba dulu? <a href="#" id="demo">Buka versi demo dengan data contoh</a> (tersimpan di browser, bukan di folder).</div>
+    else body = `<h2>Siapkan database</h2><p class="muted">Pilih tempat menyimpan data:</p>
+      <button class="btn primary" id="go-cloud" style="width:100%;padding:12px;justify-content:flex-start;text-align:left;white-space:normal">🌐 <span><b>Online (Supabase, gratis)</b><br><small style="font-weight:500;opacity:.85">Bisa dari HP & banyak pengguna sekaligus, validasi di server, cadangan otomatis</small></span></button>
+      <button class="btn" id="pick" style="width:100%;padding:12px;margin-top:10px;justify-content:flex-start;text-align:left;white-space:normal">📁 <span><b>Folder di komputer ini</b><br><small style="font-weight:500;color:var(--muted)">Tanpa internet; satu komputer; folder kosong = database baru</small></span></button>
+      <div class="demo-box">Ingin mencoba dulu? <a href="#" id="demo">Buka versi demo dengan data contoh</a> (tersimpan di browser).</div>
       ${st === 'error' ? `<div class="alert danger" style="margin-top:12px">Gagal membuka database: ${U.esc(App._err || '')}</div>` : ''}`;
     root.innerHTML = `<div class="login-wrap">${hero}<section class="login-panel"><div class="login-card">${body}<div class="alert danger hidden" id="setup-err" style="margin-top:12px"></div></div></section></div>`;
     const fail = (e) => { if (e && e.name === 'AbortError') return; const a = U.$('#setup-err'); a.textContent = e.message || String(e); a.classList.remove('hidden'); };
     const pick = U.$('#pick'); if (pick) pick.onclick = async () => { try { dbState = await DB.connect('pick'); afterReady(); } catch (e) { fail(e); } };
     const rc = U.$('#reconnect'); if (rc) rc.onclick = async () => { try { dbState = await DB.connect('saved'); afterReady(); } catch (e) { fail(e); } };
     const demo = U.$('#demo'); if (demo) demo.onclick = async (ev) => { ev.preventDefault(); DB.startDemo(); dbState = await DB.init(); afterReady(); };
+    const gc = U.$('#go-cloud'); if (gc) gc.onclick = () => cloudConfigForm(async () => { DB.startCloud(); dbState = 'cloud-login'; render(); });
     const nf = U.$('#newdb'); if (nf) nf.onsubmit = async (ev) => {
       ev.preventDefault(); const d = U.formData(nf); const btn = U.$('button[type=submit]', nf);
       try {
@@ -510,7 +608,7 @@ const App = (() => {
     };
   }
 
-  return { start, render, go, chart };
+  return { start, render, go, chart, toCloudLogin };
 })();
 
 document.addEventListener('DOMContentLoaded', App.start);

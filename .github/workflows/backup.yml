@@ -1,0 +1,81 @@
+name: Cadangan database harian
+
+# Setiap malam pukul 02.00 WITA: cadangkan database Supabase, uji pemulihannya ke database
+# percobaan, lalu simpan cadangan TERENKRIPSI (AES-256) sebagai artifact selama 30 hari.
+# Butuh 2 secret di Settings → Secrets and variables → Actions:
+#   SUPABASE_DB_URL     = connection string "Session pooler" dari Supabase (Connect → Session pooler)
+#   BACKUP_PASSPHRASE   = kata sandi panjang untuk mengenkripsi cadangan (simpan juga di tempat aman)
+
+on:
+  schedule:
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    services:
+      uji:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: uji
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Periksa konfigurasi
+        run: |
+          if [ -z "$DB_URL" ] || [ -z "$PASS" ]; then
+            echo "::warning::Secret SUPABASE_DB_URL / BACKUP_PASSPHRASE belum diisi — cadangan dilewati."
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
+
+      - name: Pasang PostgreSQL client 17
+        if: env.SKIP != '1'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Cadangkan database
+        if: env.SKIP != '1'
+        run: |
+          pg_dump "$DB_URL" --schema=public --no-owner --no-privileges -Fc -f metha.dump
+          psql "$DB_URL" -Atc "select coll || '=' || count(*) from public.records group by coll order by coll" > jumlah-sumber.txt
+          echo "Isi database:"; cat jumlah-sumber.txt
+          ls -lh metha.dump
+
+      - name: Uji pemulihan ke database percobaan
+        if: env.SKIP != '1'
+        env:
+          PGPASSWORD: uji
+        run: |
+          psql -h localhost -U postgres -q -c "create schema auth; create table auth.users(id uuid primary key); create table auth.mfa_factors(user_id uuid, status text);
+            create function auth.uid() returns uuid language sql as 'select null::uuid';
+            create function auth.jwt() returns jsonb language sql as \$\$select '{}'::jsonb\$\$;
+            create schema extensions;"
+          pg_restore -h localhost -U postgres -d postgres --no-owner --no-privileges metha.dump 2> restore.log || true
+          psql -h localhost -U postgres -Atc "select coll || '=' || count(*) from public.records group by coll order by coll" > jumlah-pulih.txt
+          if diff jumlah-sumber.txt jumlah-pulih.txt; then echo "✅ Jumlah data hasil pemulihan sama dengan sumber"; else echo "::error::Jumlah data hasil pemulihan berbeda"; cat restore.log; exit 1; fi
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -c "begin; select public.check_invariants(); commit;" && echo "✅ Keutuhan data keuangan lolos pemeriksaan"
+
+      - name: Enkripsi cadangan
+        if: env.SKIP != '1'
+        run: |
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$PASS" --symmetric --cipher-algo AES256 -o "metha-$(date -u +%Y-%m-%d).dump.gpg" metha.dump
+          rm -f metha.dump
+
+      - name: Simpan cadangan (30 hari)
+        if: env.SKIP != '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cadangan-metha-${{ github.run_number }}
+          path: '*.dump.gpg'
+          retention-days: 30

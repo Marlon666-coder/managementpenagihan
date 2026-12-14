@@ -18,7 +18,36 @@ const Auth = (() => {
   }
   function clearFail(key) { const at = attempts(); delete at[key]; localStorage.setItem(LOCK, JSON.stringify(at)); }
   let pending = null; // pengguna yang sudah lolos kata sandi dan menunggu kode verifikasi dua langkah
+  // ---------- Mode online (Supabase) ----------
+  async function cloudFinish(initInfo) {
+    let st = await Cloud.appStatus();
+    let r = await Cloud.load();
+    if (!st.initialized) {
+      const me = (r.state.users || []).find(u => u.id === r.uid);
+      if (!me || me.role !== 'admin') throw new Error('Database online belum disiapkan administrator');
+      DB.newEmpty();
+      Seed.fresh({ companyName: (initInfo && initInfo.companyName) || 'CV. METHA', code: (initInfo && initInfo.code) || 'METHA', adminName: me.name, username: me.username, passHash: null, recoveryHash: null });
+      const fresh = JSON.parse(JSON.stringify(DB.s)); delete fresh.users;
+      await Cloud.initDb(fresh);
+      r = await Cloud.load();
+    }
+    DB.setCloudState(r.state);
+    const u = DB.s.users.find(x => x.id === r.uid);
+    if (!u || !u.active || !u.role) { await Cloud.signOut(); throw new Error('Akun Anda belum diaktifkan administrator'); }
+    current = u;
+    sessionStorage.setItem(SESSION, JSON.stringify({ id: u.id, at: Date.now() }));
+    DB.tx(() => { u.lastLogin = U.nowISO(); DB.log('Masuk', 'Keamanan', u.username, 'Berhasil masuk (online)'); });
+    startIdle();
+    return u;
+  }
+  async function cloudRestore() {
+    const s = await Cloud.session(); if (!s) return null;
+    try { const r = await Cloud.load(); DB.setCloudState(r.state); const u = DB.s.users.find(x => x.id === r.uid && x.active); if (!u) return null; current = u; startIdle(); return u; }
+    catch (e) { return null; }
+  }
+
   async function login(username, password) {
+    if (DB.mode === 'cloud') { await Cloud.signIn(username, password); return cloudFinish(); }
     username = String(username || '').trim().toLowerCase();
     checkLock(username);
     const u = DB.s.users.find(x => x.username.toLowerCase() === username);
@@ -32,6 +61,7 @@ const Auth = (() => {
     return finish(u);
   }
   async function verify2FA(code) {
+    if (DB.mode === 'cloud') { await Cloud.mfaVerify(code); return cloudFinish(); }
     if (!pending || Date.now() - pending.at > 5 * 60000) { pending = null; throw new Error('Sesi verifikasi kedaluwarsa. Masuk ulang.'); }
     const u = DB.get('users', pending.id);
     checkLock(u.username);
@@ -93,7 +123,9 @@ const Auth = (() => {
   }
   function logout(reason) {
     if (current) DB.tx(() => DB.log('Keluar', 'Keamanan', current.username, reason || 'Keluar'));
+    const wasCloud = DB.mode === 'cloud';
     current = null; sessionStorage.removeItem(SESSION); clearInterval(idleTimer);
+    if (wasCloud) { Cloud.flush().then(() => Cloud.signOut()).then(() => App.toCloudLogin(reason)); return; }
     location.hash = '#/masuk';
     App.render();
     if (reason) U.toast(reason);
@@ -116,10 +148,15 @@ const Auth = (() => {
     if (!newPw || newPw.length < 8) throw new Error('Kata sandi minimal 8 karakter');
     if (!/[A-Za-z]/.test(newPw) || !/\d/.test(newPw)) throw new Error('Kata sandi harus mengandung huruf dan angka');
     const u = DB.get('users', userId);
+    if (DB.mode === 'cloud') {
+      if (oldPw !== undefined) await Cloud.changeOwnPassword(u.email, oldPw, newPw); else await Cloud.setPassword(userId, newPw);
+      DB.tx(() => { if (oldPw !== undefined) u.pwChangedAt = U.nowISO(); DB.log('Ubah kata sandi', 'Pengguna', u.username, ''); });
+      return;
+    }
     if (oldPw !== undefined && !(await compare(oldPw, u.passHash))) throw new Error('Kata sandi lama salah');
     const h = await hash(newPw);
     DB.tx(() => { u.passHash = h; u.pwChangedAt = U.nowISO(); DB.log('Ubah kata sandi', 'Pengguna', u.username, ''); });
   }
 
-  return { login, verify2FA, logout, restore, user, role, can, need, hash, compare, changePassword, newRecoveryCode, recover, enable2FA, disable2FA };
+  return { cloudFinish, cloudRestore, login, verify2FA, logout, restore, user, role, can, need, hash, compare, changePassword, newRecoveryCode, recover, enable2FA, disable2FA };
 })();

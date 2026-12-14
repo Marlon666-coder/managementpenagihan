@@ -86,6 +86,7 @@
       `<a class="btn" href="#/pelanggan">← Kembali</a>${Auth.can('customer.add') ? '<button class="btn" id="edit">Ubah data</button>' : ''}
        ${c.wa && S.saldo > 0 ? `<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${U.waNumber(c.wa)}?text=${encodeURIComponent(waText)}">Kirim pengingat WA</a>` : ''}
        <button class="btn" id="stmt">Rekening koran</button>
+       ${DB.mode === 'cloud' && Auth.can('customer.add') ? '<button class="btn" id="portal">Tautan portal</button>' : ''}
        ${Auth.can('invoice.draft') ? `<a class="btn primary" href="#/faktur/baru?pelanggan=${id}">+ Faktur</a>` : ''}${Auth.can('payment.record') ? `<a class="btn gold" href="#/pembayaran?baru=1&pelanggan=${id}">+ Pembayaran</a>` : ''}`)}
       <div class="grid g4">
         ${UI.kpi('Total tagihan', U.rp(S.totalTagihan), `${S.recs.length} faktur/piutang`)}
@@ -122,6 +123,18 @@
     show('piutang');
     const ed = U.$('#edit'); if (ed) ed.onclick = () => customerForm(c, () => App.render());
     U.$('#stmt').onclick = () => Pages._statementDoc(id);
+    const pb = U.$('#portal'); if (pb) pb.onclick = () => {
+      const show = () => {
+        const cc = DB.get('customers', id);
+        const url = `${location.href.split('#')[0]}#/portal?t=${cc.portalToken}`;
+        U.modal({ title: 'Tautan portal pelanggan', size: 'sm', body: `<p style="margin-top:0">Pelanggan dapat melihat seluruh tagihan dan sisa utangnya lewat tautan ini tanpa login. Jangan bagikan ke pihak lain.</p>
+          <div class="field"><input class="input" readonly value="${e(url)}" id="pu"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn" type="button" id="pcopy">Salin</button>${cc.wa ? `<a class="btn gold" target="_blank" rel="noopener" href="https://wa.me/${U.waNumber(cc.wa)}?text=${encodeURIComponent(`Yth. ${cc.pic || cc.name}, berikut tautan untuk melihat tagihan Anda di ${DB.s.settings.company.name}: ${url}`)}">Kirim lewat WhatsApp</a>` : ''}<button class="btn danger" type="button" id="prenew">Ganti tautan (cabut yang lama)</button></div>`,
+          onOpen: (m) => { U.$('#pcopy', m).onclick = () => navigator.clipboard.writeText(url).then(() => U.toast('Tautan disalin', 'ok')); U.$('#prenew', m).onclick = () => { m.remove(); gen(); }; } });
+      };
+      const gen = () => { Svc.saveCustomer({ ...DB.get('customers', id), portalToken: Crypto.randomSecret() + Crypto.randomSecret().slice(0, 8) }, id); show(); };
+      if (DB.get('customers', id).portalToken) show(); else gen();
+    };
   }
 
   // ================= BARANG & JASA =================

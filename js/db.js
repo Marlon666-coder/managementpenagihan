@@ -93,6 +93,7 @@ const DB = (() => {
   const MODE_KEY = 'metha_mode';
   let mode = localStorage.getItem(MODE_KEY) || '';
   function save() {
+    if (mode === 'cloud') return; // mode online: perubahan dikirim per transaksi (lihat tx)
     if (mode === 'folder') { Store.schedule(); return; }
     try { localStorage.setItem(KEY, JSON.stringify(state)); }
     catch (e) {
@@ -103,6 +104,8 @@ const DB = (() => {
 
   // Hasil: 'ready' | 'setup' (belum memilih) | 'permission' (perlu izin ulang) | 'new' (folder kosong) | 'unsupported'
   async function init() {
+    if (!mode && typeof Cloud !== 'undefined' && Cloud.config() && Cloud.config().fixed) { mode = 'cloud'; localStorage.setItem(MODE_KEY, 'cloud'); }
+    if (mode === 'cloud') return Cloud.configured() ? 'cloud' : 'setup';
     if (mode === 'demo') { if (!load()) { state = empty(); Seed.build(); save(); } autoBackup(); return 'ready'; }
     if (mode === 'folder') {
       if (!Store.supported()) return 'unsupported';
@@ -135,14 +138,18 @@ const DB = (() => {
     if (Store.status === 'error') throw new Error('Gagal menulis database ke folder');
     autoBackup();
   }
+  function startCloud() { mode = 'cloud'; localStorage.setItem(MODE_KEY, 'cloud'); }
+  function setCloudState(st) { state = st || empty(); migrate(); }
+  function newEmpty() { state = empty(); return state; }
   function startDemo() { mode = 'demo'; localStorage.setItem(MODE_KEY, 'demo'); }
-  async function leave() { mode = ''; localStorage.removeItem(MODE_KEY); await Store.forget(); }
+  async function leave() { if (mode === 'cloud') { await Cloud.signOut(); Cloud.clearConfig(); } mode = ''; localStorage.removeItem(MODE_KEY); await Store.forget(); }
   function onConflict(cur) {
     U.modal({ title: 'Database diubah di komputer lain', size: 'sm', sticky: true,
       body: `<p style="margin-top:0">File database di folder telah diubah dari komputer/jendela lain${cur.savedAt ? ' pada ' + U.fmtDT(cur.savedAt) : ''}. Perubahan terakhir Anda <b>belum tersimpan</b> agar tidak menimpa data tersebut.</p><p>Muat data terbaru, lalu ulangi perubahan Anda bila perlu.</p>`,
       buttons: [{ label: 'Muat data terbaru', cls: 'primary', onClick: async () => { state = await Store.read(); migrate(); App.render(); U.toast('Data terbaru dimuat'); } }] });
   }
   async function pollExternal() {
+    if (mode === 'cloud') return Cloud.poll();
     if (mode !== 'folder') return;
     const cur = await Store.checkExternal();
     if (cur && !document.querySelector('.modal-bg')) { state = cur; migrate(); App.render(); U.toast('Data diperbarui dari komputer lain'); }
@@ -151,7 +158,12 @@ const DB = (() => {
   // Transaksi: jika terjadi error di tengah proses, semua perubahan dibatalkan (rollback)
   function tx(fn) {
     const snapshot = JSON.stringify(state);
-    try { const r = fn(state); save(); return r; }
+    try {
+      const r = fn(state);
+      if (mode === 'cloud') Cloud.enqueue(Cloud.diff(JSON.parse(snapshot), state));
+      else save();
+      return r;
+    }
     catch (e) { state = JSON.parse(snapshot); throw e; }
   }
 
@@ -201,7 +213,7 @@ const DB = (() => {
     entry.prev = (state.auditLogs[0] && state.auditLogs[0].h) || '';
     entry.h = Crypto.sha256(entry.prev + '|' + logContent(entry));
     state.auditLogs.unshift(entry);
-    if (state.auditLogs.length > 5000) state.auditLogs.length = 5000;
+    if (mode !== 'cloud' && state.auditLogs.length > 5000) state.auditLogs.length = 5000;
   }
   const logContent = (l) => JSON.stringify([l.id, l.at, l.user, l.userName, l.action, l.entity, l.ref, l.detail, l.changes ?? null]);
   function verifyAudit() {
@@ -210,7 +222,7 @@ const DB = (() => {
       const l = L[i]; if (!l.h) continue; checked++;
       if (Crypto.sha256(l.prev + '|' + logContent(l)) !== l.h) bad.push({ l, why: 'Isi catatan telah diubah' });
       const older = L[i + 1];
-      if (older && older.h && l.prev !== older.h) bad.push({ l, why: 'Ada catatan sebelumnya yang dihapus/diubah urutannya' });
+      if (mode !== 'cloud' && older && older.h && l.prev !== older.h) bad.push({ l, why: 'Ada catatan sebelumnya yang dihapus/diubah urutannya' });
     }
     return { checked, legacy: L.filter(l => !l.h).length, bad };
   }
@@ -232,7 +244,7 @@ const DB = (() => {
   function diff(before, after, fields) {
     const out = [];
     (fields || Object.keys(after)).forEach(k => {
-      if (['items', 'attachment', 'logo', 'signature', 'stamp', 'passHash', 'updatedAt'].includes(k)) return;
+      if (['items', 'attachment', 'logo', 'signature', 'stamp', 'passHash', 'updatedAt', 'portalToken'].includes(k)) return;
       const a = before ? before[k] : undefined, b = after[k];
       if (JSON.stringify(a) !== JSON.stringify(b)) out.push({ field: k, from: a ?? '', to: b ?? '' });
     });
@@ -280,6 +292,7 @@ const DB = (() => {
     return res;
   }
   async function restore(obj) {
+    if (mode === 'cloud') { const d = JSON.parse(JSON.stringify(obj.data)); delete d.users; await Cloud.replaceState(d, 'Pemulihan dari berkas cadangan'); await Cloud.reload(); return; }
     state = obj.data; migrate();
     if (obj.files && mode === 'folder') {
       for (const [p, dataURL] of Object.entries(obj.files)) {
@@ -291,6 +304,7 @@ const DB = (() => {
     save();
   }
   function autoBackup(force) {
+    if (mode === 'cloud') return; // cadangan online dibuat otomatis oleh server (GitHub Actions)
     if (!state.settings.autoBackup && !force) return;
     if (mode === 'folder') { exportData(false).then(t => Store.backup(t, force ? U.today() + '-manual-' + Date.now().toString(36) : U.today())).catch(e => console.warn('Cadangan gagal', e)); return; }
     let list = [];
@@ -307,11 +321,15 @@ const DB = (() => {
   }
   const autoBackups = () => { try { return JSON.parse(localStorage.getItem(AUTO_KEY) || '[]'); } catch { return []; } };
   function reset() { state = empty(); Seed.build(); save(); }
-  function wipe() { const keep = state; state = empty(); Seed.minimal(keep); save(); }
+  async function wipe() {
+    const keep = state; state = empty(); Seed.minimal(keep);
+    if (mode === 'cloud') { const d = JSON.parse(JSON.stringify(state)); delete d.users; await Cloud.replaceState(d, 'Kosongkan data transaksi'); await Cloud.reload(); return; }
+    save();
+  }
   const storageUsage = () => { if (mode === 'folder') return JSON.stringify(state).length; const s = (localStorage.getItem(KEY) || '').length + (localStorage.getItem(AUTO_KEY) || '').length; return s * 2; };
 
   return {
-    verifyAudit, integrityCheck, init, connect, createInFolder, startDemo, leave, pollExternal, get mode() { return mode; },
+    verifyAudit, integrityCheck, startCloud, setCloudState, newEmpty, init, connect, createInFolder, startDemo, leave, pollExternal, get mode() { return mode; },
     save, tx, get, all, log, diff, nextNo, previewNo, nextCode, PERMS, DOC_TYPES, defaultRoles, exportData, verifyBackup, restore, autoBackup, autoBackups, reset, wipe, storageUsage,
     get s() { return state; }, COLLECTIONS,
   };

@@ -63,17 +63,20 @@
   };
 
   // ================= MANAJEMEN PENGGUNA =================
-  function userForm(u = {}, onSaved) {
+  function userForm(u = {}, onSaved, mfaSet) {
     const roles = Object.entries(DB.s.roles).map(([k, r]) => ({ k, n: r.name }));
+    const cloud = DB.mode === 'cloud';
+    const has2fa = cloud ? !!(mfaSet && mfaSet.has(u.id)) : !!u.totpSecret;
     U.modal({
       title: u.id ? `Ubah pengguna — ${u.username}` : 'Tambah pengguna', size: 'sm',
       body: `<form class="form-grid" style="grid-template-columns:1fr">
         <div class="field"><label>Nama lengkap</label><input class="input" name="name" value="${e(u.name)}"></div>
         <div class="field"><label>Nama pengguna</label><input class="input" name="username" value="${e(u.username)}" ${u.id ? 'readonly' : ''} autocomplete="off"></div>
+        ${cloud ? `<div class="field"><label>Email</label><input class="input" type="email" name="email" value="${e(u.email || '')}" ${u.id ? 'readonly' : ''} autocomplete="off"></div>` : ''}
         <div class="field"><label>Peran / hak akses</label><select class="input" name="role">${U.opt(roles, u.role || 'operator', 'k', 'n')}</select></div>
         <div class="field"><label>${u.id ? 'Kata sandi baru (kosongkan jika tidak diubah)' : 'Kata sandi'}</label><input class="input" type="password" name="pw" autocomplete="new-password"><span class="hint">Minimal 8 karakter, kombinasi huruf dan angka</span></div>
         <label class="check"><input type="checkbox" name="active" ${u.active !== false ? 'checked' : ''}> Akun aktif</label>
-        ${u.totpSecret ? '<label class="check"><input type="checkbox" name="off2fa"> Matikan verifikasi dua langkah (jika HP pengguna hilang)</label>' : ''}</form>`,
+        ${has2fa ? '<label class="check"><input type="checkbox" name="off2fa"> Matikan verifikasi dua langkah (jika HP pengguna hilang)</label>' : ''}</form>`,
       buttons: [{ label: 'Batal' }, { label: 'Simpan', cls: 'primary', onClick: async (m) => {
         Auth.need('user.manage');
         const d = U.formData(U.$('form', m));
@@ -82,12 +85,21 @@
           if (!/^[a-z0-9._-]{3,30}$/i.test(d.username)) throw new Error('Nama pengguna 3–30 karakter (huruf, angka, titik, garis bawah)');
           if (DB.s.users.some(x => x.username.toLowerCase() === d.username.toLowerCase())) throw new Error('Nama pengguna sudah dipakai');
           if (!d.pw || d.pw.length < 8 || !/[A-Za-z]/.test(d.pw) || !/\d/.test(d.pw)) throw new Error('Kata sandi minimal 8 karakter dengan huruf dan angka');
+          if (cloud) {
+            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email || '')) throw new Error('Email wajib diisi dengan benar');
+            const email = d.email.toLowerCase();
+            DB.tx(st => { st.invites = (st.invites || []).filter(x => x.id !== email); st.invites.push({ id: email, email, username: d.username.toLowerCase(), name: d.name, role: d.role, at: U.nowISO() }); DB.log('Undang', 'Pengguna', d.username, `Peran ${DB.s.roles[d.role].name}`); });
+            await Cloud.flush();
+            await Cloud.signUp(email, d.pw, { username: d.username.toLowerCase(), name: d.name }, true);
+            await new Promise(r => setTimeout(r, 600)); await Cloud.reload();
+            U.toast('Pengguna dibuat. Bagikan nama pengguna & kata sandi sementara kepadanya.', 'ok'); onSaved(); return;
+          }
           const h = await Auth.hash(d.pw);
           DB.tx(st => { st.users.push({ id: U.uid(), username: d.username.toLowerCase(), name: d.name, role: d.role, active: d.active, passHash: h, createdAt: U.nowISO() }); DB.log('Tambah', 'Pengguna', d.username, `Peran ${DB.s.roles[d.role].name}`); });
         } else {
           if (u.id === Auth.user().id && (!d.active || (d.role !== 'admin' && u.role === 'admin' && DB.s.users.filter(x => x.role === 'admin' && x.active).length <= 1))) throw new Error('Tidak dapat menonaktifkan/menurunkan administrator terakhir atau akun sendiri');
           if (d.pw) await Auth.changePassword(u.id, d.pw);
-          if (d.off2fa) Auth.disable2FA(u.id);
+          if (d.off2fa) { if (cloud) await Cloud.resetMfa(u.id); else Auth.disable2FA(u.id); }
           DB.tx(() => { const before = { ...u }; Object.assign(u, { name: d.name, role: d.role, active: d.active }); DB.log('Ubah', 'Pengguna', u.username, '', DB.diff(before, u, ['name', 'role', 'active'])); });
         }
         U.toast('Pengguna tersimpan', 'ok'); onSaved();
@@ -98,17 +110,20 @@
     title: 'Manajemen Pengguna', perm: 'user.manage',
     render(el) {
       const roles = DB.s.roles;
-      el.innerHTML = `${UI.head('Manajemen Pengguna', 'Pengaturan akun dan hak akses', '<button class="btn" id="rcode">🔑 Kode pemulihan admin</button><button class="btn" id="addrole">+ Peran baru</button><button class="btn primary" id="add">+ Tambah pengguna</button>')}
-        ${!DB.s.settings.recoveryHash ? '<div class="alert warn">Database ini belum memiliki kode pemulihan administrator. Klik <b>🔑 Kode pemulihan admin</b> untuk membuatnya.</div>' : `<p class="hint" style="margin-top:-6px">Kode pemulihan terakhir dibuat ${U.fmtDT(DB.s.settings.recoveryAt)}.</p>`}
+      const cloud = DB.mode === 'cloud';
+      let mfaSet = new Set();
+      el.innerHTML = `${UI.head('Manajemen Pengguna', cloud ? 'Akun pengguna server online dan hak akses' : 'Pengaturan akun dan hak akses', (cloud ? '' : '<button class="btn" id="rcode">🔑 Kode pemulihan admin</button>') + '<button class="btn" id="addrole">+ Peran baru</button><button class="btn primary" id="add">+ Tambah pengguna</button>')}
+        ${cloud ? `${(DB.s.invites || []).length ? `<div class="alert info">Undangan menunggu: ${DB.s.invites.map(x => e(x.email)).join(', ')}</div>` : ''}<p class="hint" style="margin-top:-6px">Akun yang mendaftar sendiri tanpa undangan tampil nonaktif tanpa peran sampai Anda mengaktifkannya.</p>` : !DB.s.settings.recoveryHash ? '<div class="alert warn">Database ini belum memiliki kode pemulihan administrator. Klik <b>🔑 Kode pemulihan admin</b> untuk membuatnya.</div>' : `<p class="hint" style="margin-top:-6px">Kode pemulihan terakhir dibuat ${U.fmtDT(DB.s.settings.recoveryAt)}.</p>`}
         <div class="card"><div class="table-wrap"><table class="tbl"><thead><tr><th>Nama</th><th>Nama pengguna</th><th>Peran</th><th>Terakhir masuk</th><th>Status</th><th></th></tr></thead><tbody>
-        ${DB.s.users.map(u => `<tr><td><div style="display:flex;gap:10px;align-items:center"><div class="avatar">${U.initials(u.name)}</div><b>${e(u.name)}</b></div></td><td>${e(u.username)}</td><td>${UI.pill((roles[u.role] || {}).name || u.role, 'b-gold')}</td><td>${u.lastLogin ? U.fmtDT(u.lastLogin) : '-'}</td><td>${u.active ? UI.pill('Aktif', 'b-lunas') : UI.pill('Nonaktif', 'b-batal')} ${u.totpSecret ? UI.pill('2FA', 'b-sebagian') : ''}</td><td class="act"><button class="btn sm" data-edit="${u.id}">Ubah</button></td></tr>`).join('')}</tbody></table></div></div>
+        ${DB.s.users.map(u => `<tr><td><div style="display:flex;gap:10px;align-items:center"><div class="avatar">${U.initials(u.name)}</div><b>${e(u.name)}</b></div></td><td>${e(u.username)}</td><td>${UI.pill((roles[u.role] || {}).name || u.role, 'b-gold')}</td><td>${u.lastLogin ? U.fmtDT(u.lastLogin) : '-'}</td><td>${u.active ? UI.pill('Aktif', 'b-lunas') : UI.pill('Nonaktif', 'b-batal')} <span data-2fa="${u.id}">${u.totpSecret ? UI.pill('2FA', 'b-sebagian') : ''}</span>${cloud && !u.role ? UI.pill('Belum diberi peran', 'b-lewat') : ''}</td><td class="act"><button class="btn sm" data-edit="${u.id}">Ubah</button></td></tr>`).join('')}</tbody></table></div></div>
         <div class="card" style="margin-top:16px"><div class="card-h"><h3>Matriks hak akses</h3><span class="hint" style="margin-left:8px">Centang untuk memberi izin. Perubahan langsung berlaku.</span><div class="actions"><button class="btn sm" id="resetroles">Kembalikan bawaan</button></div></div>
         <div class="table-wrap"><table class="tbl perm"><thead><tr><th>Hak akses</th>${Object.entries(roles).map(([k, r]) => `<th>${e(r.name)}</th>`).join('')}</tr></thead><tbody>
         ${DB.PERMS.map(([p, l]) => `<tr><td>${e(l)}</td>${Object.keys(roles).map(k => `<td><input type="checkbox" data-role="${k}" data-perm="${p}" ${roles[k].perms[p] ? 'checked' : ''} ${k === 'admin' && ['user.manage', 'settings.manage'].includes(p) ? 'disabled title="Dikunci agar administrator tidak terkunci"' : ''}></td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
-      el.onclick = (ev) => { const b = ev.target.closest('[data-edit]'); if (b) userForm(DB.get('users', b.dataset.edit), () => App.render()); };
+      el.onclick = (ev) => { const b = ev.target.closest('[data-edit]'); if (b) userForm(DB.get('users', b.dataset.edit), () => App.render(), mfaSet); };
+      if (cloud) Cloud.mfaUsers().then(list => { mfaSet = new Set(list || []); mfaSet.forEach(id => { const s = U.$(`[data-2fa="${id}"]`, el); if (s) s.innerHTML = UI.pill('2FA', 'b-sebagian'); }); }).catch(() => {});
       U.$$('[data-perm]', el).forEach(cb => cb.onchange = () => { DB.tx(st => { st.roles[cb.dataset.role].perms[cb.dataset.perm] = cb.checked; DB.log('Ubah hak akses', 'Peran', st.roles[cb.dataset.role].name, `${cb.dataset.perm}: ${cb.checked ? 'diizinkan' : 'dicabut'}`); }); U.toast('Hak akses diperbarui', 'ok'); });
       U.$('#add').onclick = () => userForm({}, () => App.render());
-      U.$('#rcode').onclick = async () => { if (!(await U.confirm('Buat kode pemulihan baru? Kode lama otomatis tidak berlaku lagi.'))) return; const c = await Auth.newRecoveryCode(); UI.showRecovery(c, 'Kode pemulihan baru (kode lama sudah tidak berlaku):'); };
+      const rc = U.$('#rcode'); if (rc) rc.onclick = async () => { if (!(await U.confirm('Buat kode pemulihan baru? Kode lama otomatis tidak berlaku lagi.'))) return; const c = await Auth.newRecoveryCode(); UI.showRecovery(c, 'Kode pemulihan baru (kode lama sudah tidak berlaku):'); };
       U.$('#addrole').onclick = async () => { const n = await U.prompt('Nama peran baru (mis. Penagih Lapangan)', 'Peran baru'); if (!n) return; const k = n.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 20); if (DB.s.roles[k]) return U.toast('Peran sudah ada', 'err'); DB.tx(st => { st.roles[k] = { name: n, perms: Object.fromEntries(DB.PERMS.map(p => [p[0], p[0] === 'dashboard.view'])) }; DB.log('Tambah', 'Peran', n, ''); }); App.render(); };
       U.$('#resetroles').onclick = async () => { if (await U.confirm('Kembalikan matriks hak akses ke pengaturan bawaan?')) { DB.tx(st => { const def = DB.defaultRoles(); Object.keys(def).forEach(k => st.roles[k] = def[k]); DB.log('Reset', 'Hak akses', '', 'Dikembalikan ke bawaan'); }); App.render(); } };
     },
@@ -231,7 +246,8 @@
       const autos = DB.autoBackups();
       const kb = Math.round(DB.storageUsage() / 1024);
       el.innerHTML = `${UI.head('Cadangan Database', 'Pencadangan, pengujian dan pemulihan data')}
-        ${DB.mode === 'folder' ? `<div class="alert info">Database tersimpan di folder <b>${e(Store.folderName)}</b> sebagai berkas <code>${Store.FILE}</code>. Cadangan otomatis harian disimpan di subfolder <code>${Store.BACKUP_DIR}/</code> (14 hari terakhir). Untuk keamanan ekstra, letakkan folder ini di Google Drive/OneDrive atau salin berkala ke flashdisk.
+        ${DB.mode === 'cloud' ? `<div class="alert info"><b>Mode online.</b> Data tersimpan di server Supabase. <b>Cadangan otomatis</b> dibuat setiap malam oleh GitHub Actions (terenkripsi), lalu <b>diuji pemulihannya</b> ke database percobaan secara otomatis — lihat tab <i>Actions</i> di repositori GitHub. Anda juga bisa mengunduh cadangan JSON kapan saja di bawah ini.</div>`
+          : DB.mode === 'folder' ? `<div class="alert info">Database tersimpan di folder <b>${e(Store.folderName)}</b> sebagai berkas <code>${Store.FILE}</code>. Cadangan otomatis harian disimpan di subfolder <code>${Store.BACKUP_DIR}/</code> (14 hari terakhir). Untuk keamanan ekstra, letakkan folder ini di Google Drive/OneDrive atau salin berkala ke flashdisk.
           <div style="margin-top:8px"><button class="btn sm" id="switchdir">Ganti / putuskan folder database</button></div></div>`
           : `<div class="alert warn"><b>MODE DEMO</b> — data contoh tersimpan di browser ini saja. Untuk pemakaian sungguhan, simpan database di folder komputer. <button class="btn sm" id="tofolder" style="margin-left:6px">Mulai pakai sungguhan →</button></div>`}
         <div class="grid g3">
@@ -240,14 +256,14 @@
           <div class="card"><div class="card-h"><h3>3. Pulihkan data</h3></div><div class="card-b"><p class="muted">Ganti seluruh data saat ini dengan isi berkas cadangan. Berkas diuji terlebih dahulu.</p><input type="file" class="input" id="rf" accept=".json,application/json"></div></div>
         </div>
         <div id="vres" style="margin-top:16px"></div>
-        <div class="grid g2" style="margin-top:16px;align-items:start">
+        ${DB.mode === 'cloud' ? `<div class="card" style="margin-top:16px"><div class="card-h"><h3>Data transaksi</h3></div><div class="card-b"><button class="btn danger" id="wipe">Kosongkan data transaksi</button><p class="hint">Menghapus faktur, pembayaran, kontrak, saldo awal, pengeluaran, dll. di server; pelanggan, barang/jasa, pengguna dan pengaturan dipertahankan. Salinan data sebelumnya tetap tersimpan di log server. Unduh cadangan terlebih dahulu.</p></div></div>` : `        <div class="grid g2" style="margin-top:16px;align-items:start">
           <div class="card"><div class="card-h"><h3>Cadangan otomatis harian</h3><div class="actions"><button class="btn sm" id="now">Buat sekarang</button></div></div><div class="card-b" style="padding-top:4px">
             ${DB.mode === 'folder' ? '<div id="fbk"><p class="muted">Memuat daftar cadangan…</p></div>' : autos.map((a, i) => `<div class="list-row"><div class="grow"><span class="t">${U.d(a.date)}</span><div class="s">${U.fmtDT(a.at)} · ${a.data.invoices.length} faktur · ${a.data.payments.length} pembayaran (tanpa lampiran)</div></div><button class="btn sm" data-ra="${i}">Pulihkan</button></div>`).join('') || '<p class="muted">Belum ada cadangan otomatis.</p>'}</div></div>
           <div class="card"><div class="card-h"><h3>Penyimpanan & data</h3></div><div class="card-b">
             <div class="summary-box"><div class="r"><span>Ukuran data</span><b>${kb.toLocaleString('id-ID')} KB</b></div>${DB.mode === 'demo' ? '<div class="r"><span>Kapasitas browser (umum)</span><span>± 5.000 KB</span></div>' : ''}
               ${DB.COLLECTIONS.filter(c => !['auditLogs', 'notifLog'].includes(c)).map(c => `<div class="r small"><span>${c}</span><span>${DB.s[c].length}</span></div>`).join('')}</div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn danger" id="wipe">Kosongkan data transaksi</button>${DB.mode === 'demo' ? '<button class="btn" id="demo">Muat ulang data simulasi</button>' : ''}</div>
-            <p class="hint">“Kosongkan data transaksi” menghapus faktur, pembayaran, dll. namun mempertahankan pelanggan, barang/jasa, pengguna dan pengaturan — cocok sebelum aplikasi dipakai sungguhan.</p></div></div></div>`;
+            <p class="hint">“Kosongkan data transaksi” menghapus faktur, pembayaran, dll. namun mempertahankan pelanggan, barang/jasa, pengguna dan pengaturan — cocok sebelum aplikasi dipakai sungguhan.</p></div></div></div>`}`;
       const showVerify = (res, title) => {
         U.$('#vres').innerHTML = `<div class="card"><div class="card-h"><h3>${title}</h3>${res.ok ? UI.pill('LULUS', 'b-lunas') : UI.pill('GAGAL', 'b-lewat')}</div><div class="card-b">
           ${res.exportedAt ? `<p>Dibuat: <b>${U.fmtDT(res.exportedAt)}</b></p>` : ''}${res.errors.length ? `<div class="alert danger">${res.errors.slice(0, 20).map(e).join('<br>')}</div>` : '<div class="alert info">Checksum cocok, seluruh tabel lengkap, referensi data konsisten, tidak ada nomor faktur ganda.</div>'}
@@ -263,7 +279,7 @@
         DB.autoBackup(true); await DB.restore(res.obj); DB.tx(() => DB.log('Pulihkan', 'Database', f.name, 'Data dipulihkan dari cadangan'));
         U.toast('Data berhasil dipulihkan', 'ok'); Auth.logout('Data dipulihkan. Silakan masuk kembali.');
       };
-      U.$('#now').onclick = () => { DB.autoBackup(true); U.toast('Cadangan dibuat', 'ok'); setTimeout(() => App.render(), 600); };
+      const nw = U.$('#now'); if (nw) nw.onclick = () => { DB.autoBackup(true); U.toast('Cadangan dibuat', 'ok'); setTimeout(() => App.render(), 600); };
       const sw = U.$('#switchdir'); if (sw) sw.onclick = async () => { if (await U.confirm('Putuskan aplikasi dari folder database ini? Data di folder tetap aman; Anda dapat memilih folder lain atau folder yang sama lagi.')) { await Store.flush(); await DB.leave(); location.hash = '#/'; location.reload(); } };
       const tf = U.$('#tofolder'); if (tf) tf.onclick = async () => { await DB.leave(); location.hash = '#/'; location.reload(); };
       const fbk = U.$('#fbk');
@@ -273,7 +289,7 @@
         U.$$('[data-fr]', fbk).forEach(b => b.onclick = async () => { const it = list[+b.dataset.fr]; const res = await DB.verifyBackup(await (await it.handle.getFile()).text()); showVerify(res, 'Pemeriksaan — ' + e(it.name)); if (!res.ok) return U.toast('Cadangan tidak lulus uji, pemulihan dibatalkan', 'err'); if (!(await U.confirm(`Ganti seluruh data saat ini dengan cadangan <b>${e(it.name)}</b>?`, 'Pulihkan', 'Pulihkan', 'danger'))) return; DB.autoBackup(true); await DB.restore(res.obj); DB.tx(() => DB.log('Pulihkan', 'Database', it.name, 'Dari cadangan folder')); await Store.flush(); Auth.logout('Data dipulihkan. Silakan masuk kembali.'); });
       });
       U.$$('[data-ra]', el).forEach(b => b.onclick = async () => { const a = autos[+b.dataset.ra]; if (await U.confirm(`Pulihkan data dari cadangan otomatis ${U.d(a.date)}? Lampiran & gambar tidak termasuk.`, 'Pulihkan', 'Pulihkan', 'danger')) { await DB.restore({ data: a.data }); DB.tx(() => DB.log('Pulihkan', 'Database', U.d(a.date), 'Dari cadangan otomatis')); Auth.logout('Data dipulihkan. Silakan masuk kembali.'); } });
-      U.$('#wipe').onclick = async () => { if (await U.confirm('Hapus seluruh data transaksi (faktur, pembayaran, kontrak, saldo awal, pengeluaran, dll.)? Unduh cadangan terlebih dahulu!', 'Kosongkan data', 'Kosongkan', 'danger')) { DB.autoBackup(true); DB.wipe(); U.toast('Data transaksi dikosongkan', 'ok'); App.render(); } };
+      U.$('#wipe').onclick = async () => { if (await U.confirm('Hapus seluruh data transaksi (faktur, pembayaran, kontrak, saldo awal, pengeluaran, dll.)? Unduh cadangan terlebih dahulu!', 'Kosongkan data', 'Kosongkan', 'danger')) { DB.autoBackup(true); try { await DB.wipe(); U.toast('Data transaksi dikosongkan', 'ok'); } catch (err) { U.toast(err.message, 'err'); } App.render(); } };
       const dm = U.$('#demo'); if (dm) dm.onclick = async () => { if (await U.confirm('Ganti seluruh data dengan data simulasi awal? Data saat ini akan hilang.', 'Data simulasi', 'Ganti', 'danger')) { DB.autoBackup(true); DB.reset(); Auth.logout('Data simulasi dimuat ulang. Silakan masuk kembali.'); } };
     },
   };
@@ -293,7 +309,23 @@
         <div class="card"><div class="card-h"><h3>Verifikasi dua langkah (2FA)</h3>${u.totpSecret ? UI.pill('Aktif', 'b-lunas') : UI.pill('Belum aktif', 'b-draf')}</div><div class="card-b">
           <p class="muted" style="margin-top:0">Selain kata sandi, saat masuk diminta kode 6 digit dari aplikasi <b>Google Authenticator</b> atau <b>Microsoft Authenticator</b> di HP Anda.</p>
           ${u.totpSecret ? '<button class="btn danger" id="off2fa">Nonaktifkan verifikasi dua langkah</button>' : '<button class="btn primary" id="on2fa">Aktifkan verifikasi dua langkah</button>'}</div></div></div>`;
-      const on = U.$('#on2fa'); if (on) on.onclick = () => {
+      if (DB.mode === 'cloud') {
+        const box = U.$('#on2fa') ? U.$('#on2fa').parentElement : U.$('#off2fa').parentElement;
+        const draw2 = async () => {
+          const fs = await Cloud.mfaFactors().catch(() => []);
+          box.innerHTML = `<p class="muted" style="margin-top:0">Selain kata sandi, saat masuk diminta kode 6 digit dari aplikasi <b>Google Authenticator</b> atau <b>Microsoft Authenticator</b> di HP Anda.</p>` + (fs.length ? '<span class="badge b-lunas">Aktif</span> <button class="btn danger" id="c-off">Nonaktifkan verifikasi dua langkah</button>' : '<button class="btn primary" id="c-on">Aktifkan verifikasi dua langkah</button>');
+          const off = U.$('#c-off', box); if (off) off.onclick = async () => { if (await U.confirm('Nonaktifkan verifikasi dua langkah?')) { try { await Cloud.mfaDisable(); DB.tx(() => DB.log('Nonaktifkan 2FA', 'Keamanan', u.username, '')); U.toast('2FA dinonaktifkan'); draw2(); } catch (err) { U.toast(err.message, 'err'); } } };
+          const onb = U.$('#c-on', box); if (onb) onb.onclick = async () => {
+            let f; try { f = await Cloud.mfaEnroll(); } catch (err) { return U.toast(err.message, 'err'); }
+            U.modal({ title: 'Aktifkan verifikasi dua langkah', size: 'sm', body: `<ol class="small" style="padding-left:18px;margin-top:0"><li>Pasang <b>Google Authenticator</b> / <b>Microsoft Authenticator</b>.</li><li>Pindai kode QR berikut.</li><li>Ketik kode 6 digit yang muncul.</li></ol>
+              <div style="text-align:center"><img src="${f.qr}" alt="QR 2FA" style="width:200px;height:200px;background:#fff;border-radius:8px"><div class="small muted">Kunci manual: <code style="word-break:break-all">${e(f.secret)}</code></div></div>
+              <div class="field" style="margin-top:12px"><label>Kode 6 digit</label><input class="input" id="tc" inputmode="numeric" maxlength="6" style="letter-spacing:4px;font-size:18px;text-align:center"></div>`,
+              buttons: [{ label: 'Batal' }, { label: 'Aktifkan', cls: 'primary', onClick: async (m) => { await Cloud.mfaConfirm(f.id, U.$('#tc', m).value); DB.tx(() => DB.log('Aktifkan 2FA', 'Keamanan', u.username, '')); U.toast('Verifikasi dua langkah aktif', 'ok'); draw2(); } }] });
+          };
+        };
+        draw2();
+      }
+      const on = DB.mode === 'cloud' ? null : U.$('#on2fa'); if (on) on.onclick = () => {
         const secret = Crypto.randomSecret();
         const url = Crypto.otpauthURL(secret, u.username, DB.s.settings.company.name || 'CV. METHA');
         const q = qrcode(0, 'M'); q.addData(url); q.make();
@@ -303,7 +335,7 @@
             <div class="field" style="margin-top:12px"><label>Kode 6 digit</label><input class="input" id="tc" inputmode="numeric" maxlength="6" style="letter-spacing:4px;font-size:18px;text-align:center"></div>`,
           buttons: [{ label: 'Batal' }, { label: 'Aktifkan', cls: 'primary', onClick: async (m) => { await Auth.enable2FA(u.id, secret, U.$('#tc', m).value); U.toast('Verifikasi dua langkah aktif', 'ok'); App.render(); } }] });
       };
-      const off = U.$('#off2fa'); if (off) off.onclick = async () => { if (await U.confirm('Nonaktifkan verifikasi dua langkah untuk akun Anda?')) { Auth.disable2FA(u.id); App.render(); } };
+      const off = DB.mode === 'cloud' ? null : U.$('#off2fa'); if (off) off.onclick = async () => { if (await U.confirm('Nonaktifkan verifikasi dua langkah untuk akun Anda?')) { Auth.disable2FA(u.id); App.render(); } };
       U.$('#pw').onsubmit = async (ev) => { ev.preventDefault(); const d = U.formData(ev.target); try { if (d.n1 !== d.n2) throw new Error('Konfirmasi kata sandi tidak sama'); await Auth.changePassword(u.id, d.n1, d.old); ev.target.reset(); U.toast('Kata sandi berhasil diubah', 'ok'); } catch (err) { U.toast(err.message, 'err'); } };
     },
   };
