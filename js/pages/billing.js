@@ -24,10 +24,11 @@
   }
   Pages.penawaran = {
     title: 'Penawaran Harga',
-    render(el) {
+    render(el, _, q) {
       const can = Auth.can('invoice.draft');
       el.innerHTML = UI.head('Penawaran Harga', 'Pembuatan surat penawaran harga (SPH)', can ? '<button class="btn primary" id="add">+ Buat penawaran</button>' : '') + '<div id="dt"></div>';
       const dt = UI.dataTable(U.$('#dt'), {
+        empty: 'Belum ada penawaran', emptyHint: 'Buat surat penawaran harga lalu ubah menjadi faktur saat disetujui.', emptyIcon: 'doc', emptyAction: can ? 'Buat penawaran' : '', onEmptyAction: () => U.$('#add').click(),
         rows: () => DB.s.quotations.slice(), search: q => `${q.no} ${Svc.custName(q.customerId)} ${q.subject}`, sort: 1,
         columns: [
           { label: 'Nomor', render: q => `<b>${e(q.no)}</b>`, sortVal: q => q.no },
@@ -49,6 +50,7 @@
         if (t.dataset.inv && await U.confirm(`Buat draf faktur dari penawaran <b>${e(q.no)}</b>?`)) { try { const inv = Svc.quotationToInvoice(q.id); U.toast('Draf faktur dibuat', 'ok'); App.go('#/faktur/' + inv.id); } catch (err) { U.toast(err.message, 'err'); } }
       };
       const add = U.$('#add'); if (add) add.onclick = () => quotationForm({}, dt.redraw);
+      if (q.baru && add) { history.replaceState(null, '', '#/penawaran'); add.click(); }
     },
   };
 
@@ -65,19 +67,19 @@
       rows: () => DB.s.invoices.map(i => ({ i, st: Calc.invoiceStatus(i), r: i.status === 'terbit' ? Calc.recInv(i) : null }))
         .filter(x => (!f.st || x.st === f.st) && (!f.cust || x.i.customerId === f.cust) && (!f.from || x.i.date >= f.from) && (!f.to || x.i.date <= f.to)),
       search: x => `${x.i.no || x.i.draftNo} ${Svc.custName(x.i.customerId)} ${x.i.contractNo || ''} ${x.i.period || ''} ${x.i.orderNo || ''}`,
-      placeholder: 'Cari nomor, pelanggan, kontrak…', sort: 1, pageSize: 20,
+      placeholder: 'Cari nomor, pelanggan, kontrak…', sort: 1, pageSize: 20, rowHref: x => '#/faktur/' + x.i.id,
+      empty: 'Belum ada faktur', emptyHint: 'Faktur pertama akan muncul di sini.', emptyIcon: 'inv', emptyAction: canDraft ? 'Buat faktur' : '', onEmptyAction: () => App.go('#/faktur/baru'),
       columns: [
         { label: 'Nomor faktur', render: x => `<a class="bold" href="#/faktur/${x.i.id}">${e(x.i.no || x.i.draftNo)}</a>${x.i.period ? `<div class="small muted">${e(x.i.period)}</div>` : ''}`, sortVal: x => x.i.no || 'zz' + x.i.draftNo },
-        { label: 'Tanggal', render: x => U.d(x.i.date), sortVal: x => x.i.date + (x.i.no || '') },
-        { label: 'Pelanggan', render: x => `<a href="#/pelanggan/${x.i.customerId}">${e(Svc.custName(x.i.customerId))}</a>`, sortVal: x => Svc.custName(x.i.customerId) },
-        { label: 'Jatuh tempo', render: x => U.d(x.i.dueDate), sortVal: x => x.i.dueDate },
+        { label: 'Tanggal', render: x => `${U.d(x.i.date)}<div class="small muted" style="white-space:nowrap">Tempo ${U.d(x.i.dueDate)}</div>`, sortVal: x => x.i.date + (x.i.no || '') },
+        { label: 'Pelanggan', cls: 'wide', render: x => `<a href="#/pelanggan/${x.i.customerId}">${e(Svc.custName(x.i.customerId))}</a>`, sortVal: x => Svc.custName(x.i.customerId) },
         { label: 'Total', num: true, render: x => U.rp(x.i.total), sortVal: x => x.i.total },
         { label: 'Dibayar', num: true, render: x => x.r ? U.rp(x.r.paid + x.r.cn) : '-', sortVal: x => x.r ? x.r.paid : 0 },
         { label: 'Sisa', num: true, render: x => x.r && x.st !== 'batal' ? `<b>${U.rp(x.r.outstanding)}</b>` : '-', sortVal: x => x.r ? x.r.outstanding : 0 },
         { label: 'Status', render: x => Calc.invoiceBadge(x.i), sortVal: x => x.st },
-        { label: '', cls: 'act', render: x => `<button class="btn sm" data-pdf="${x.i.id}">PDF</button> <a class="btn sm" href="#/faktur/${x.i.id}">Buka</a>` },
+        { label: '', cls: 'act', render: x => `<button class="btn sm" data-pdf="${x.i.id}" title="Cetak / unduh PDF">PDF</button>` },
       ],
-      footer: (rows) => { const live = rows.filter(x => x.st !== 'batal' && x.st !== 'draf'); return `<tr><td colspan="4">TOTAL (${live.length} faktur terbit)</td><td class="num">${U.rp(U.sum(live, x => x.i.total))}</td><td class="num">${U.rp(U.sum(live, x => x.r.paid + x.r.cn))}</td><td class="num">${U.rp(U.sum(live, x => x.r.outstanding))}</td><td colspan="2"></td></tr>`; },
+      footer: (rows) => { const live = rows.filter(x => x.st !== 'batal' && x.st !== 'draf'); return `<tr><td colspan="3">TOTAL (${live.length} faktur terbit)</td><td class="num">${U.rp(U.sum(live, x => x.i.total))}</td><td class="num">${U.rp(U.sum(live, x => x.r.paid + x.r.cn))}</td><td class="num">${U.rp(U.sum(live, x => x.r.outstanding))}</td><td colspan="2"></td></tr>`; },
     });
     U.$('#f-st').onchange = (ev) => { f.st = ev.target.value; dt.redraw(); };
     U.$('#f-c').onchange = (ev) => { f.cust = ev.target.value; dt.redraw(); };
@@ -92,9 +94,9 @@
     if (!inv) { el.innerHTML = '<div class="card"><div class="empty">Faktur tidak ditemukan</div></div>'; return; }
     if (id && inv.status !== 'draf') { el.innerHTML = `<div class="alert warn">Faktur ${e(inv.no)} sudah diterbitkan dan tidak dapat diubah. Gunakan pembatalan atau nota koreksi.</div><a class="btn" href="#/faktur/${id}">← Kembali</a>`; return; }
     if (!inv.dueDate) inv.dueDate = U.addDays(inv.date, Svc.termDays(DB.get('customers', inv.customerId)));
-    el.innerHTML = `${UI.head(id ? `Ubah draf ${inv.draftNo}` : 'Buat faktur penagihan', `Nomor faktur resmi (contoh <b>${e(DB.previewNo('INV', inv.date))}</b>) dibuat otomatis saat faktur diterbitkan`, `<a class="btn" href="${id ? '#/faktur/' + id : '#/faktur'}">Batal</a>`)}
+    el.innerHTML = `${UI.head(id ? `Ubah draf ${inv.draftNo}` : 'Buat faktur penagihan', `Nomor faktur resmi (contoh <b>${e(DB.previewNo('INV', inv.date))}</b>) dibuat otomatis saat faktur diterbitkan`, '')}
       <form id="inv-form"><div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:start">
-        <div class="card"><div class="card-h"><h3>Informasi faktur</h3></div><div class="card-b form-grid g3">
+        <div class="card"><div class="card-h"><h3>1. Pelanggan dan tanggal</h3></div><div class="card-b form-grid g3">
           <div class="field" style="grid-column:span 2"><label>Pelanggan <span class="req">*</span></label><select class="input" name="customerId" id="cust">${UI.custOptions(inv.customerId)}</select></div>
           <div class="field"><label>Kontrak terkait</label><select class="input" name="contractId" id="ktr"></select></div>
           <div class="field"><label>Tanggal faktur <span class="req">*</span></label><input class="input" type="date" name="date" id="dt" value="${e(inv.date)}"></div>
@@ -106,18 +108,19 @@
         </div></div>
         <div class="card"><div class="card-h"><h3>Ringkasan pelanggan</h3></div><div class="card-b" id="cust-info"><p class="muted">Pilih pelanggan untuk melihat saldo utang.</p></div></div>
       </div>
-      <div class="card" style="margin-top:16px"><div class="card-h"><h3>Uraian barang / jasa</h3></div><div class="card-b" id="items"></div></div>
-      <div class="card" style="margin-top:16px"><div class="card-b form-grid">
+      <div class="card" style="margin-top:16px"><div class="card-h"><h3>2. Barang dan jasa yang ditagih</h3><span class="hint" style="margin-left:auto">Ketik nama barang/jasa, harga terisi otomatis</span></div><div class="card-b" id="items"></div></div>
+      <div class="card" style="margin-top:16px"><div class="card-h"><h3>3. Catatan dan lampiran</h3><span class="hint" style="margin-left:auto">Opsional</span></div><div class="card-b form-grid">
         <div class="field"><label>Catatan</label><textarea class="input" name="notes" rows="3">${e(inv.notes || '')}</textarea></div>
         <div class="field"><label>Lampiran (SPK, BAST atau dokumen pendukung — PDF/gambar, maks. 2 MB)</label><input class="input" type="file" id="att" accept=".pdf,image/*">${inv.attachment ? `<span class="hint">Lampiran saat ini: ${e(inv.attachment.name)}</span>` : ''}</div>
       </div></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap">
+      <div class="sticky-actions"><div class="total-live">Total faktur<b id="live-total">Rp0</b></div>
+        <a class="btn ghost" href="${id ? '#/faktur/' + id : '#/faktur'}">Batal</a>
         <button type="button" class="btn" id="save-draft">Simpan sebagai draf</button>
         ${Auth.can('invoice.issue') ? '<button type="button" class="btn primary" id="save-issue">Simpan & terbitkan faktur</button>' : '<span class="hint" style="align-self:center">Penerbitan faktur dilakukan oleh bagian Keuangan/Direktur</span>'}
       </div></form>`;
     let total = 0;
     const cs = U.$('#cust'), ks = U.$('#ktr');
-    const ed = UI.itemsEditor(U.$('#items'), inv, { onChange: (t) => { total = t.total; info(); } });
+    const ed = UI.itemsEditor(U.$('#items'), inv, { onChange: (t) => { total = t.total; const lt = U.$('#live-total'); if (lt) lt.textContent = U.rp(t.total); info(); } });
     function fillContracts() {
       const list = DB.s.contracts.filter(k => k.customerId === cs.value && k.status !== 'Dibatalkan');
       ks.innerHTML = U.opt(list, inv.contractId, 'id', k => `${k.no} — ${k.title}`, '— Tidak ada —');

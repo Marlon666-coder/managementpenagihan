@@ -81,7 +81,8 @@ const U = (() => {
     let box = $('.toasts');
     if (!box) { box = document.createElement('div'); box.className = 'toasts'; document.body.appendChild(box); }
     const t = document.createElement('div');
-    t.className = 'toast ' + type; t.textContent = msg;
+    t.className = 'toast ' + type; t.setAttribute('role', 'status');
+    t.innerHTML = `<span class="ti">${type === 'err' ? '!' : type === 'ok' ? '✓' : 'i'}</span><span></span>`; t.lastChild.textContent = msg;
     box.appendChild(t);
     setTimeout(() => t.remove(), 3800);
   }

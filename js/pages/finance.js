@@ -200,7 +200,7 @@ const Reports = (() => {
   }
   Pages.pengeluaran = {
     title: 'Pengeluaran', perm: 'expense.record',
-    render(el) {
+    render(el, _, q) {
       const T = U.today(), ym = T.slice(0, 7);
       const valid = DB.s.expenses.filter(x => x.status !== 'batal');
       const month = U.sum(valid.filter(x => x.date.startsWith(ym)), 'amount');
@@ -214,6 +214,7 @@ const Reports = (() => {
         toolbar: `<select class="input" id="fc"><option value="">Semua kategori</option>${U.opt(cats)}</select><input type="date" class="input" id="ff"><input type="date" class="input" id="ft">`,
         rows: () => DB.s.expenses.filter(x => (!f.c || x.category === f.c) && (!f.from || x.date >= f.from) && (!f.to || x.date <= f.to)),
         search: x => `${x.no} ${x.category} ${x.desc} ${x.note}`, sort: 1, pageSize: 20,
+        empty: 'Belum ada pengeluaran', emptyIcon: 'out', emptyAction: 'Catat pengeluaran', onEmptyAction: () => U.$('#add').click(),
         columns: [
           { label: 'Nomor', render: x => `<b>${e(x.no)}</b>`, sortVal: x => x.no },
           { label: 'Tanggal', render: x => U.d(x.date), sortVal: x => x.date + x.no },
@@ -235,6 +236,7 @@ const Reports = (() => {
         if (b.dataset.cx) { const why = await UI.ask(`Alasan pembatalan ${e(x.no)}`); if (why) { Svc.cancelExpense(x.id, why); App.render(); } }
       };
       U.$('#add').onclick = () => expenseForm({}, () => App.render());
+      if (q.baru) { history.replaceState(null, '', '#/pengeluaran'); expenseForm({}, () => App.render()); }
     },
   };
 

@@ -24,6 +24,7 @@ const ICONS = {
   hist: 'M3 3v5h5M3.05 13A9 9 0 1 0 6 5.3L3 8M12 7v5l4 2',
   gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
   db: 'M12 8c4.97 0 9-1.34 9-3s-4.03-3-9-3-9 1.34-9 3 4.03 3 9 3zM21 12c0 1.66-4 3-9 3s-9-1.34-9-3M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5',
+  search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5', plus: 'M12 5v14M5 12h14', chev: 'M15 18l-6-6 6-6', user: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
   menu: 'M3 12h18M3 6h18M3 18h18', moon: 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z', sun: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42',
   logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
 };
@@ -58,13 +59,15 @@ const UI = (() => {
       if (st.page >= pages) st.page = pages - 1;
       const slice = all.slice(st.page * st.size, st.page * st.size + st.size);
       const th = cfg.columns.map((c, i) => `<th class="${c.num ? 'num' : ''}" ${c.sortVal || c.sortable ? `data-s="${i}" style="cursor:pointer"` : ''}>${e(c.label)}${st.sort === i ? (st.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('');
-      const body = slice.map(x => `<tr ${cfg.rowAttr ? cfg.rowAttr(x) : ''}>${cfg.columns.map(c => `<td class="${c.num ? 'num' : ''} ${c.cls || ''}">${c.render(x)}</td>`).join('')}</tr>`).join('');
+      const body = slice.map(x => `<tr ${cfg.rowAttr ? cfg.rowAttr(x) : ''} ${cfg.rowHref ? `data-href="${cfg.rowHref(x)}" class="clickable"` : ''}>${cfg.columns.map(c => `<td class="${c.num ? 'num' : ''} ${c.cls || ''}">${c.render(x)}</td>`).join('')}</tr>`).join('');
       const foot = cfg.footer ? `<tfoot>${cfg.footer(all)}</tfoot>` : '';
-      U.$('.dt-body', el).innerHTML = all.length ? `<div class="table-wrap"><table class="tbl"><thead><tr>${th}</tr></thead><tbody>${body}</tbody>${foot}</table></div>` : `<div class="empty">${cfg.empty || 'Belum ada data'}</div>`;
+      U.$('.dt-body', el).innerHTML = all.length ? `<div class="table-wrap"><table class="tbl"><thead><tr>${th}</tr></thead><tbody>${body}</tbody>${foot}</table></div>` : `<div class="empty"><div class="ill">${icon(cfg.emptyIcon || 'doc', 28)}</div><b>${st.q ? 'Tidak ada yang cocok' : (cfg.empty || 'Belum ada data')}</b>${st.q ? 'Coba kata pencarian lain.' : (cfg.emptyHint || '')}${!st.q && cfg.emptyAction ? `<div><button class="btn primary" type="button" data-empty-act>${U.esc(cfg.emptyAction)}</button></div>` : ''}</div>`;
       U.$('.dt-pg', el).innerHTML = all.length > st.size ? `<span class="muted small">${st.page * st.size + 1}–${Math.min(all.length, (st.page + 1) * st.size)} dari ${all.length}</span>
         <button class="btn sm" data-p="-1" ${st.page === 0 ? 'disabled' : ''}>‹ Sebelumnya</button><button class="btn sm" data-p="1" ${st.page >= pages - 1 ? 'disabled' : ''}>Berikutnya ›</button>` : (all.length ? `<span class="muted small">${all.length} data</span>` : '');
       U.$$('th[data-s]', el).forEach(t => t.onclick = () => { const i = +t.dataset.s; st.dir = st.sort === i ? -st.dir : 1; st.sort = i; draw(); });
       U.$$('[data-p]', el).forEach(b => b.onclick = () => { st.page += +b.dataset.p; draw(); });
+      U.$$('tr[data-href]', el).forEach(tr => tr.addEventListener('click', (ev) => { if (ev.target.closest('a,button,input,select,label')) return; App.go(tr.dataset.href); }));
+      const ea = U.$('[data-empty-act]', el); if (ea && cfg.onEmptyAction) ea.onclick = cfg.onEmptyAction;
       cfg.after && cfg.after(U.$('.dt-body', el));
     }
     el.innerHTML = `${cfg.search ? `<div class="toolbar">${cfg.toolbar || ''}<input class="input search dt-q" placeholder="${e(cfg.placeholder || 'Cari…')}" type="search"></div>` : (cfg.toolbar ? `<div class="toolbar">${cfg.toolbar}</div>` : '')}
@@ -176,6 +179,112 @@ const UI = (() => {
   return { showRecovery, head, deny, dataTable, custOptions, bankOptions, taxOptions, itemsEditor, pill, kpi, ask };
 })();
 
+
+/* ---------- Palet pencarian (Ctrl+K): menu, aksi, pelanggan, faktur, pembayaran ---------- */
+const Palette = (() => {
+  const e = U.esc;
+  function items(q) {
+    q = q.trim().toLowerCase();
+    const out = [];
+    const has = (...t) => !q || t.join(' ').toLowerCase().includes(q);
+    const acts = [['Buat faktur baru', '#/faktur/baru', 'inv', 'invoice.draft'], ['Catat pembayaran', '#/pembayaran?baru=1', 'pay', 'payment.record'], ['Tambah pelanggan', '#/pelanggan?baru=1', 'users', 'customer.add'],
+      ['Buat penawaran harga', '#/penawaran?baru=1', 'doc', 'invoice.draft'], ['Catat pengeluaran', '#/pengeluaran?baru=1', 'out', 'expense.record'], ['Buat surat penagihan', '#/surat-penagihan?baru=', 'mail', 'invoice.draft'], ['Impor data dari Excel', '#/impor', 'out', 'customer.add']];
+    acts.filter(a => Auth.can(a[3]) && has(a[0], 'buat tambah catat')).forEach(a => out.push({ g: 'Buat baru', t: a[0], h: a[1], ic: 'plus' }));
+    if (q) {
+      DB.s.customers.filter(c => has(c.name, c.code, c.pic, c.institution)).slice(0, 6).forEach(c => { const S = Calc.customerSummary(c.id); out.push({ g: 'Pelanggan', t: c.name, s: `${c.code} · ${c.type}`, r: S.saldo ? 'Utang ' + U.rp(S.saldo) : 'Tidak ada utang', h: '#/pelanggan/' + c.id, ic: 'users' }); });
+      DB.s.invoices.filter(i => has(i.no || i.draftNo, Svc.custName(i.customerId), i.period || '')).slice(0, 6).forEach(i => out.push({ g: 'Faktur', t: i.no || i.draftNo, s: Svc.custName(i.customerId), r: U.rp(i.total), h: '#/faktur/' + i.id, ic: 'inv' }));
+      DB.s.payments.filter(p => has(p.no, p.ref, Svc.custName(p.customerId))).slice(0, 4).forEach(p => out.push({ g: 'Pembayaran', t: p.no, s: Svc.custName(p.customerId), r: U.rp(p.amount), h: '#/pembayaran/' + p.id, ic: 'pay' }));
+    }
+    MENU.forEach(([grp, list]) => list.filter(m => (!m[3] || Auth.can(m[3])) && has(m[1], grp)).forEach(m => out.push({ g: 'Buka menu', t: m[1], s: grp, h: '#/' + m[0], ic: m[2] })));
+    return out;
+  }
+  function open(initial = '', mode) {
+    if (!Auth.user()) return;
+    document.querySelectorAll('.modal-bg.pal-bg').forEach(x => x.remove());
+    const bg = document.createElement('div'); bg.className = 'modal-bg pal-bg';
+    bg.innerHTML = `<div class="modal palette" role="dialog" aria-modal="true" aria-label="Pencarian"><div class="pal-in">${icon('search', 18)}<input type="text" placeholder="${mode === 'buat' ? 'Apa yang ingin dibuat?' : 'Ketik nama pelanggan, nomor faktur, atau menu…'}" aria-label="Cari"></div><div class="pal-list"></div>
+      <div class="pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> pilih</span><span><kbd>Enter</kbd> buka</span><span><kbd>Esc</kbd> tutup</span></div></div>`;
+    document.body.appendChild(bg);
+    const inp = bg.querySelector('input'), list = bg.querySelector('.pal-list');
+    let res = [], sel = 0;
+    const close = () => { bg.remove(); document.removeEventListener('keydown', key, true); };
+    const go = (i) => { const it = res[i]; if (!it) return; close(); App.go(it.h); };
+    function draw() {
+      res = items(inp.value); if (mode === 'buat' && !inp.value) res = res.filter(r => r.g === 'Buat baru');
+      if (sel >= res.length) sel = 0;
+      let g = '';
+      list.innerHTML = res.length ? res.map((r, i) => `${r.g !== g ? `<div class="pal-group">${(g = r.g)}</div>` : ''}<div class="pal-item ${i === sel ? 'sel' : ''}" data-i="${i}">${icon(r.ic, 18)}<div style="min-width:0"><div class="pt">${e(r.t)}</div>${r.s ? `<div class="ps">${e(r.s)}</div>` : ''}</div>${r.r ? `<span class="pr">${e(r.r)}</span>` : ''}</div>`).join('')
+        : `<div class="empty"><b>Tidak ditemukan</b>Coba kata lain, misalnya nama pelanggan atau sebagian nomor faktur.</div>`;
+      list.querySelectorAll('.pal-item').forEach(el => { el.onclick = () => go(+el.dataset.i); el.onmousemove = () => { if (sel !== +el.dataset.i) { sel = +el.dataset.i; list.querySelectorAll('.pal-item').forEach(x => x.classList.toggle('sel', +x.dataset.i === sel)); } }; });
+    }
+    function key(ev) {
+      if (ev.key === 'Escape') { ev.preventDefault(); close(); }
+      else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); sel = (sel + (ev.key === 'ArrowDown' ? 1 : -1) + res.length) % Math.max(1, res.length); draw(); list.querySelector('.sel')?.scrollIntoView({ block: 'nearest' }); }
+      else if (ev.key === 'Enter') { ev.preventDefault(); go(sel); }
+    }
+    document.addEventListener('keydown', key, true);
+    bg.addEventListener('mousedown', (ev) => { if (ev.target === bg) close(); });
+    inp.value = initial; inp.oninput = () => { sel = 0; draw(); };
+    draw(); setTimeout(() => inp.focus(), 20);
+  }
+  document.addEventListener('keydown', (ev) => {
+    const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '');
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); open(); }
+    else if (ev.key === '/' && !typing && !document.querySelector('.modal-bg')) { ev.preventDefault(); open(); }
+  });
+  return { open };
+})();
+
+/* ---------- Kolom pilih yang bisa diketik: otomatis untuk <select> dengan banyak pilihan ---------- */
+const SearchSelect = (() => {
+  const MIN = 9;
+  function enhance(sel) {
+    if (sel.dataset.ss || sel.multiple || sel.options.length < MIN || !sel.classList.contains('input')) return;
+    sel.dataset.ss = '1';
+    const wrap = document.createElement('div'); wrap.className = 'ss'; wrap.style.cssText = sel.style.cssText;
+    sel.parentNode.insertBefore(wrap, sel); wrap.appendChild(sel);
+    sel.style.cssText = 'position:absolute;opacity:0;pointer-events:none;width:1px;height:1px';
+    sel.tabIndex = -1;
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'input ss-btn'; btn.setAttribute('aria-haspopup', 'listbox');
+    wrap.appendChild(btn);
+    const label = () => { const o = sel.options[sel.selectedIndex]; const ph = !o || (!o.value && /^—/.test(o.text.trim())); btn.innerHTML = `<span class="${ph ? 'ph' : ''}">${U.esc(o ? o.text : '')}</span>`; };
+    label();
+    sel.addEventListener('change', label);
+    new MutationObserver(label).observe(sel, { childList: true });
+    let pop = null;
+    const close = () => { if (pop) { pop.remove(); pop = null; document.removeEventListener('mousedown', outside, true); } };
+    const outside = (ev) => { if (!wrap.contains(ev.target)) close(); };
+    btn.onclick = () => {
+      if (pop) return close();
+      pop = document.createElement('div'); pop.className = 'ss-pop';
+      pop.innerHTML = '<input type="text" placeholder="Ketik untuk mencari…" aria-label="Cari pilihan"><div class="ss-list" role="listbox"></div>';
+      wrap.appendChild(pop);
+      const q = pop.querySelector('input'), list = pop.querySelector('.ss-list');
+      let opts = [], hi = 0;
+      const draw = () => {
+        const t = q.value.trim().toLowerCase();
+        opts = Array.from(sel.options).map((o, i) => ({ i, v: o.value, t: o.text })).filter(o => !t || o.t.toLowerCase().includes(t));
+        hi = Math.min(hi, Math.max(0, opts.length - 1));
+        list.innerHTML = opts.length ? opts.map((o, k) => `<div class="ss-opt ${k === hi ? 'sel' : ''} ${o.i === sel.selectedIndex ? 'cur' : ''}" data-k="${k}" role="option">${U.esc(o.t)}</div>`).join('') : '<div class="ss-none">Tidak ada yang cocok</div>';
+        list.querySelectorAll('.ss-opt').forEach(el => el.onmousedown = (ev) => { ev.preventDefault(); pick(+el.dataset.k); });
+      };
+      const pick = (k) => { const o = opts[k]; if (!o) return; sel.selectedIndex = o.i; sel.dispatchEvent(new Event('change', { bubbles: true })); sel.dispatchEvent(new Event('input', { bubbles: true })); close(); btn.focus(); };
+      q.oninput = () => { hi = 0; draw(); };
+      q.onkeydown = (ev) => {
+        if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); hi = Math.max(0, Math.min(opts.length - 1, hi + (ev.key === 'ArrowDown' ? 1 : -1))); draw(); list.querySelector('.sel')?.scrollIntoView({ block: 'nearest' }); }
+        else if (ev.key === 'Enter') { ev.preventDefault(); pick(hi); }
+        else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); btn.focus(); }
+      };
+      draw(); q.focus();
+      document.addEventListener('mousedown', outside, true);
+    };
+    btn.onkeydown = (ev) => { if (ev.key.length === 1 || ev.key === 'ArrowDown') { if (!pop) btn.click(); } };
+  }
+  const scan = (root) => root.querySelectorAll && root.querySelectorAll('select.input').forEach(enhance);
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) { if (n.tagName === 'SELECT') enhance(n); else scan(n); } }))).observe(document.documentElement, { childList: true, subtree: true });
+  return { enhance };
+})();
+
 /* ---------- Aplikasi ---------- */
 const App = (() => {
   let charts = [];
@@ -204,28 +313,55 @@ const App = (() => {
     const u = Auth.user();
     const notifCount = Pages.notifikasi ? Pages.notifikasi.unread() : 0;
     const co = DB.s.settings.company;
-    root.innerHTML = `<div class="app">
-      <aside class="sidebar"><div class="brand"><div class="brand-mark"><div class="logo">${co.logo ? `<img src="${co.logo}" alt="">` : 'M'}</div><div>${U.esc(co.name)}<small>Sistem Manajemen Penagihan</small></div></div></div>
+    const mini = localStorage.getItem('metha_mini') === '1';
+    const creates = [
+      ['#/faktur/baru', 'Faktur', 'Tagihan baru untuk pelanggan', 'inv', 'invoice.draft'],
+      ['#/pembayaran?baru=1', 'Pembayaran', 'Catat uang yang diterima', 'pay', 'payment.record'],
+      ['#/pelanggan?baru=1', 'Pelanggan', 'Tambah data pelanggan', 'users', 'customer.add'],
+      ['#/penawaran?baru=1', 'Penawaran harga', 'Surat penawaran (SPH)', 'doc', 'invoice.draft'],
+      ['#/pengeluaran?baru=1', 'Pengeluaran', 'Biaya operasional', 'out', 'expense.record'],
+    ].filter(x => Auth.can(x[4]));
+    root.innerHTML = `<div class="app ${mini ? 'mini' : ''}">
+      <aside class="sidebar" aria-label="Menu utama"><div class="brand"><div class="brand-mark"><div class="logo">${co.logo ? `<img src="${co.logo}" alt="">` : 'M'}</div><div>${U.esc(co.name)}<small>Manajemen Penagihan</small></div></div>
+          <button class="collapse-btn" id="mini-btn" title="${mini ? 'Lebarkan menu' : 'Ciutkan menu'}" aria-label="Ciutkan menu">${icon(mini ? 'menu' : 'chev', 18)}</button></div>
         <nav class="nav">${MENU.map(([g, items]) => {
           const vis = items.filter(it => !it[3] || Auth.can(it[3]));
-          return vis.length ? `<div class="nav-group">${g}</div>` + vis.map(([k, l, ic]) => `<a href="#/${k}" class="${k === name ? 'active' : ''}">${icon(ic)}<span>${l}</span>${k === 'notifikasi' && notifCount ? `<span class="count">${notifCount}</span>` : ''}</a>`).join('') : '';
-        }).join('')}</nav></aside>
+          return vis.length ? `<div class="nav-group">${g}</div>` + vis.map(([k, l, ic]) => `<a href="#/${k}" class="${k === name ? 'active' : ''}" title="${l}">${icon(ic)}<span>${l}</span>${k === 'notifikasi' && notifCount ? `<span class="count">${notifCount}</span>` : ''}</a>`).join('') : '';
+        }).join('')}</nav>
+        <div class="side-user"><a href="#/profil" class="avatar" title="Profil & kata sandi">${U.initials(u.name)}</a><div class="meta"><b>${U.esc(u.name)}</b><small>${U.esc(Auth.role().name)}</small></div>
+          <button class="btn ghost icon-btn" id="logout-btn" title="Keluar" aria-label="Keluar">${icon('logout', 18)}</button></div></aside>
       <div class="backdrop"></div>
       <div class="main">
-        <header class="topbar"><button class="btn ghost icon-btn menu-btn" aria-label="Menu">${icon('menu', 20)}</button>
-          <div class="title">${U.esc(page ? page.title : 'Halaman tidak ditemukan')}</div><div class="spacer"></div>
-          ${DB.mode === 'folder' ? '<span class="small bold" id="save-status" style="white-space:nowrap"></span>' : '<a class="badge b-belum" href="#/cadangan" title="Data contoh tersimpan di browser">MODE DEMO</a>'}
+        <header class="topbar"><button class="btn ghost icon-btn menu-btn" aria-label="Buka menu">${icon('menu', 20)}</button>
+          <div class="title">${U.esc(page ? page.title : 'Halaman tidak ditemukan')}</div>
+          <button class="search-trigger" id="search-btn" type="button" aria-label="Cari">${icon('search', 17)}<span class="st-txt">Cari pelanggan, faktur, menu…</span><kbd>Ctrl K</kbd></button>
+          <div class="spacer"></div>
+          ${DB.mode === 'folder' ? '<span class="save-pill" id="save-status"></span>' : '<a class="badge b-belum" href="#/cadangan" title="Data contoh tersimpan di browser">Mode demo</a>'}
           <span class="muted small" style="white-space:nowrap" id="clock"></span>
-          <a href="#/notifikasi" class="btn ghost icon-btn bell" title="Notifikasi">${icon('bell', 19)}${notifCount ? `<span class="n">${notifCount > 99 ? '99+' : notifCount}</span>` : ''}</a>
-          <button class="btn ghost icon-btn" id="theme-btn" title="Tema terang/gelap">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 19)}</button>
-          <a href="#/profil" class="user-chip" title="Profil & kata sandi"><div class="avatar">${U.initials(u.name)}</div><div class="meta"><b>${U.esc(u.name)}</b><br><small>${U.esc(Auth.role().name)}</small></div></a>
-          <button class="btn ghost icon-btn" id="logout-btn" title="Keluar">${icon('logout', 19)}</button></header>
-        <main class="content" id="page"></main></div></div>`;
+          <a href="#/notifikasi" class="btn ghost icon-btn bell" title="Notifikasi" aria-label="Notifikasi">${icon('bell', 19)}${notifCount ? `<span class="n">${notifCount > 99 ? '99+' : notifCount}</span>` : ''}</a>
+          <button class="btn ghost icon-btn" id="theme-btn" title="Tema terang/gelap" aria-label="Ganti tema">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 19)}</button>
+          ${creates.length ? `<div class="create-wrap"><button class="btn gold" id="create-btn" aria-haspopup="true">${icon('plus', 16)}<span class="st-txt">Buat</span></button>
+            <div class="create-menu hidden" id="create-menu">${creates.map(c => `<a href="${c[0]}">${icon(c[3], 20)}<div>${c[1]}<small>${c[2]}</small></div></a>`).join('')}</div></div>` : ''}
+        </header>
+        <main class="content" id="page"></main></div>
+      <nav class="bottom-nav" aria-label="Navigasi cepat">
+        <a href="#/dasbor" class="${name === 'dasbor' ? 'active' : ''}">${icon('dash', 20)}Dasbor</a>
+        <a href="#/faktur" class="${name === 'faktur' ? 'active' : ''}">${icon('inv', 20)}Faktur</a>
+        <button type="button" class="plus" id="bn-create">${icon('plus', 20)}Buat</button>
+        <a href="#/piutang" class="${name === 'piutang' ? 'active' : ''}">${icon('debt', 20)}Piutang</a>
+        <button type="button" id="bn-menu">${icon('menu', 20)}Menu</button>
+      </nav></div>`;
     const appEl = U.$('.app');
     U.$('.menu-btn').onclick = () => appEl.classList.toggle('nav-open');
+    U.$('#bn-menu').onclick = () => appEl.classList.toggle('nav-open');
     U.$('.backdrop').onclick = () => appEl.classList.remove('nav-open');
+    U.$('#mini-btn').onclick = () => { localStorage.setItem('metha_mini', mini ? '0' : '1'); render(); };
     U.$('#logout-btn').onclick = () => Auth.logout('Anda telah keluar');
     U.$('#theme-btn').onclick = () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('metha_theme', t); render(); };
+    U.$('#search-btn').onclick = () => Palette.open();
+    const cb = U.$('#create-btn'), cm = U.$('#create-menu');
+    if (cb) { cb.onclick = (ev) => { ev.stopPropagation(); cm.classList.toggle('hidden'); }; document.addEventListener('click', () => cm.classList.add('hidden'), { once: true }); }
+    U.$('#bn-create').onclick = () => Palette.open('', 'buat');
     const clk = () => { const c = U.$('#clock'); if (c) c.textContent = U.nowWita().slice(0, 17) + ' WITA'; };
     paintStatus(); clk(); clearInterval(App._clk); App._clk = setInterval(clk, 30000);
     const el = U.$('#page');
@@ -241,9 +377,9 @@ const App = (() => {
     root.innerHTML = `<div class="login-wrap">
       <section class="login-hero">
         <div class="brand-mark"><div class="logo">${co.logo ? `<img src="${co.logo}" alt="">` : 'M'}</div><div>${U.esc(co.name)}</div></div>
-        <div><h1>Sistem Manajemen <span class="gold">Penagihan</span></h1>
-        <p>Pengelolaan faktur, pembayaran, dan piutang pelanggan dalam satu aplikasi — setiap rupiah tercatat dan dapat ditelusuri asalnya.</p></div>
-        <p class="small" style="color:#8fa2bf">© ${new Date().getFullYear()} ${U.esc(co.name)} · Zona waktu WITA</p>
+        <div><h1>Sistem manajemen penagihan</h1>
+        <p>Faktur, pembayaran, dan utang pelanggan tercatat di satu tempat. Setiap rupiah bisa ditelusuri asalnya.</p></div>
+        <p class="small" style="color:#8597b3">© ${new Date().getFullYear()} ${U.esc(co.name)}, zona waktu WITA</p>
       </section>
       <section class="login-panel"><form class="login-card" id="login-form" autocomplete="on">
         <h2>Masuk</h2><p class="muted" style="margin-top:0">Gunakan akun yang diberikan administrator.</p>
@@ -317,7 +453,7 @@ const App = (() => {
   function paintStatus() {
     const el = document.getElementById('save-status'); if (!el) return;
     const st = Store.status;
-    const map = { saved: ['● Tersimpan ke folder', 'var(--ok)'], saving: ['● Menyimpan…', '#eab308'], error: ['● Gagal menyimpan!', 'var(--danger)'], conflict: ['● Konflik data', 'var(--danger)'], idle: ['● Terhubung ke folder', 'var(--ok)'] };
+    const map = { saved: ['● Tersimpan', 'var(--ok)'], saving: ['● Menyimpan…', '#c98a0a'], error: ['● Gagal menyimpan', 'var(--danger)'], conflict: ['● Konflik data', 'var(--danger)'], idle: ['● Terhubung', 'var(--ok)'] };
     const [t, c] = map[st] || map.idle;
     el.textContent = t; el.style.color = c; el.title = 'Folder database: ' + Store.folderName;
   }
@@ -326,7 +462,7 @@ const App = (() => {
   function renderSetup(root) {
     const st = dbState;
     const hero = `<section class="login-hero"><div class="brand-mark"><div class="logo">M</div><div>CV. METHA</div></div>
-      <div><h1>Sistem Manajemen <span class="gold">Penagihan</span></h1><p>Database disimpan sebagai file di folder komputer Anda (mis. <b>D:\\METHA-Database</b>). Folder ini bisa diletakkan di Google Drive / OneDrive agar otomatis tercadang.</p></div>
+      <div><h1>Sistem manajemen penagihan</h1><p>Database disimpan sebagai file di folder komputer Anda (mis. <b>D:\\METHA-Database</b>). Folder ini bisa diletakkan di Google Drive / OneDrive agar otomatis tercadang.</p></div>
       <p class="small" style="color:#8fa2bf">Gunakan Google Chrome atau Microsoft Edge di laptop/PC.</p></section>`;
     let body = '';
     if (st === 'loading') body = '<p class="muted">Memuat…</p>';

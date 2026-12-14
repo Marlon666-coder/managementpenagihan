@@ -25,7 +25,7 @@ const Docs = (() => {
   const css = (c) => `
   @page{size:A4;margin:0}
   *{box-sizing:border-box}
-  body{margin:0;background:#e5e7eb;font-family:Inter,"Segoe UI",Arial,sans-serif;color:#1e293b;font-size:11.5px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{margin:0;background:#e5e7eb;font-family:"Plus Jakarta Sans","Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums;color:#1e293b;font-size:11.5px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .page{width:210mm;min-height:297mm;margin:12px auto;background:#fff;padding:13mm 14mm 12mm;position:relative;overflow:hidden;display:flex;flex-direction:column}
   .page.land{width:297mm;min-height:210mm}
   @media print{body{background:#fff}.page{margin:0;box-shadow:none;page-break-after:always}}

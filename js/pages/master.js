@@ -42,7 +42,7 @@
 
   Pages.pelanggan = {
     title: 'Data Pelanggan',
-    render(el, parts) {
+    render(el, parts, q) {
       if (parts[0]) return profile(el, parts[0]);
       const can = Auth.can('customer.add');
       el.innerHTML = UI.head('Data Pelanggan', 'Identitas pelanggan pemerintah, swasta dan perorangan', can ? '<button class="btn primary" id="add">+ Tambah pelanggan</button>' : '') + '<div id="dt"></div>';
@@ -51,10 +51,10 @@
         toolbar: `<select class="input" id="ft"><option value="">Semua jenis</option>${U.opt(['Pemerintah', 'Swasta', 'Perorangan'])}</select><select class="input" id="fs"><option value="">Semua status</option>${U.opt(['Aktif', 'Nonaktif'])}</select>`,
         rows: () => DB.s.customers.filter(c => (!typeF || c.type === typeF) && (!statF || c.status === statF)).map(c => ({ ...c, _bal: Calc.customerSummary(c.id) })),
         search: (c) => `${c.code} ${c.name} ${c.institution} ${c.pic} ${c.city} ${c.phone} ${c.wa} ${c.email}`, placeholder: 'Cari kode, nama, instansi, kontak…',
-        sort: 0, dir: 1,
+        sort: 0, dir: 1, rowHref: c => '#/pelanggan/' + c.id, empty: 'Belum ada pelanggan', emptyHint: 'Tambahkan pelanggan satu per satu, atau impor sekaligus dari Excel.', emptyIcon: 'users', emptyAction: can ? 'Tambah pelanggan' : '', onEmptyAction: () => U.$('#add').click(),
         columns: [
           { label: 'Kode', render: c => `<span class="bold">${e(c.code)}</span>`, sortVal: c => c.code },
-          { label: 'Nama pelanggan', render: c => `<a class="bold" href="#/pelanggan/${c.id}">${e(c.name)}</a><div class="small muted">${e(c.pic || '')}</div>`, sortVal: c => c.name },
+          { label: 'Nama pelanggan', cls: 'wide', render: c => `<a class="bold" href="#/pelanggan/${c.id}">${e(c.name)}</a><div class="small muted">${e(c.pic || '')}</div>`, sortVal: c => c.name },
           { label: 'Jenis', render: c => UI.pill(c.type, c.type === 'Pemerintah' ? 'b-sebagian' : c.type === 'Swasta' ? 'b-gold' : 'b-draf'), sortVal: c => c.type },
           { label: 'Kab/Kota', render: c => e(c.city || '-') },
           { label: 'Kontak', render: c => `${e(c.phone || '-')}<div class="small muted">${e(c.email || '')}</div>` },
@@ -68,6 +68,7 @@
       U.$('#fs').onchange = (ev) => { statF = ev.target.value; dt.redraw(); };
       el.onclick = (ev) => { const b = ev.target.closest('[data-edit]'); if (b) customerForm(DB.get('customers', b.dataset.edit), () => dt.redraw()); };
       const add = U.$('#add'); if (add) add.onclick = () => customerForm({}, (c) => App.go('#/pelanggan/' + c.id));
+      if (q.baru && add) { history.replaceState(null, '', '#/pelanggan'); add.click(); }
     },
   };
 
@@ -156,6 +157,7 @@
         toolbar: `<select class="input" id="fc"><option value="">Semua kategori usaha</option>${U.opt(DB.s.categories, '', 'id', 'name')}</select>`,
         rows: () => DB.s.products.filter(p => p.kind === kind && (!catF || p.categoryId === catF)),
         search: p => `${p.code} ${p.name} ${p.brand} ${p.model} ${cat(p.categoryId)}`, sort: 0, dir: 1, pageSize: 20,
+        empty: `Belum ada data ${kind}`, emptyHint: 'Masukkan daftar beserta harga jualnya agar bisa dipilih saat membuat faktur.', emptyIcon: kind === 'barang' ? 'box' : 'tool', emptyAction: can ? `Tambah ${kind}` : '', onEmptyAction: () => U.$('#add').click(),
         columns: [
           { label: 'Kode', render: p => `<b>${e(p.code)}</b>`, sortVal: p => p.code },
           { label: `Nama ${kind}`, render: p => `<b>${e(p.name)}</b>${p.desc ? `<div class="small muted">${e(p.desc)}</div>` : ''}`, sortVal: p => p.name },
@@ -227,6 +229,7 @@
       const can = Auth.can('master.edit');
       el.innerHTML = UI.head('Data Kontrak', 'Kontrak dan SPK pelanggan', can ? '<button class="btn primary" id="add">+ Tambah kontrak</button>' : '') + '<div id="dt"></div>';
       const dt = UI.dataTable(U.$('#dt'), {
+        empty: 'Belum ada kontrak', emptyHint: 'Catat kontrak/SPK pelanggan untuk penagihan berkala.', emptyIcon: 'file', emptyAction: can ? 'Tambah kontrak' : '', onEmptyAction: () => U.$('#add').click(),
         rows: () => DB.s.contracts.slice(), search: k => `${k.no} ${k.title} ${k.spkNo} ${Svc.custName(k.customerId)}`, sort: 3, dir: 1,
         columns: [
           { label: 'Nomor', render: k => `<a class="bold" href="#" data-view="${k.id}">${e(k.no)}</a>`, sortVal: k => k.no },

@@ -155,11 +155,12 @@
             toolbar: `<select class="input" id="fm"><option value="">Semua metode</option>${U.opt(METHODS)}</select><select class="input" id="fb"><option value="">Semua rekening</option>${U.opt(DB.s.bankAccounts, '', 'id', b => b.bank)}</select>
               <select class="input" id="fst"><option value="">Semua status</option><option value="valid">Valid</option><option value="batal">Dibatalkan</option></select><input type="date" class="input" id="ff"><input type="date" class="input" id="ft">`,
             rows: () => DB.s.payments.filter(p => (!f.m || p.method === f.m) && (!f.b || p.bankAccountId === f.b) && (!f.st || p.status === f.st) && (!f.from || p.date >= f.from) && (!f.to || p.date <= f.to)),
-            search: p => `${p.no} ${Svc.custName(p.customerId)} ${p.ref} ${p.note}`, sort: 1, pageSize: 20,
+            search: p => `${p.no} ${Svc.custName(p.customerId)} ${p.ref} ${p.note}`, sort: 1, pageSize: 20, rowHref: p => '#/pembayaran/' + p.id,
+            empty: 'Belum ada pembayaran', emptyHint: 'Setiap pembayaran yang dicatat otomatis dibuatkan kwitansi.', emptyIcon: 'pay', emptyAction: can ? 'Catat pembayaran' : '', onEmptyAction: () => paymentForm({}),
             columns: [
               { label: 'Nomor', render: p => `<a class="bold" href="#/pembayaran/${p.id}">${e(p.no)}</a>`, sortVal: p => p.no },
               { label: 'Tanggal', render: p => U.d(p.date), sortVal: p => p.date + p.no },
-              { label: 'Pelanggan', render: p => `<a href="#/pelanggan/${p.customerId}">${e(Svc.custName(p.customerId))}</a>` },
+              { label: 'Pelanggan', cls: 'wide', render: p => `<a href="#/pelanggan/${p.customerId}">${e(Svc.custName(p.customerId))}</a>` },
               { label: 'Metode', render: p => `${e(p.method)}<div class="small muted">${e((DB.get('bankAccounts', p.bankAccountId) || {}).bank || '')}</div>` },
               { label: 'Referensi', render: p => e(p.ref || '-') },
               { label: 'Jenis', render: p => e(p.kind) },
