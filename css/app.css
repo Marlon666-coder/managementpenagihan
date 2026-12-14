@@ -360,3 +360,128 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
   .sticky-actions{margin:18px -14px 0;padding:12px 14px}
   .page-head h1{font-size:20px}
 }
+
+/* ==========================================================
+   GERAK & ANIMASI — halus, cepat, dan mengikuti aksi pengguna
+   (otomatis nonaktif bila sistem memilih "kurangi gerakan")
+   ========================================================== */
+:root{--ease:cubic-bezier(.2,.8,.2,1);--ease-out:cubic-bezier(.16,1,.3,1)}
+
+/* Perpindahan halaman */
+.page-enter>*{animation:rise .45s var(--ease-out) both}
+.page-enter>*:nth-child(2){animation-delay:.04s}.page-enter>*:nth-child(3){animation-delay:.08s}
+.page-enter>*:nth-child(4){animation-delay:.12s}.page-enter>*:nth-child(5){animation-delay:.16s}
+.page-enter>*:nth-child(6){animation-delay:.2s}.page-enter>*:nth-child(n+7){animation-delay:.24s}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+
+/* Dasbor: kalimat utama, bilah umur piutang, kartu aksi */
+.hero .sentence{animation:rise .6s var(--ease-out) .05s both}
+.hero .hello{animation:fadein .5s ease both}
+.aging-strip div{transform-origin:left;animation:grow 1s var(--ease-out) .35s both}
+.aging-strip div:nth-child(2){animation-delay:.45s}.aging-strip div:nth-child(3){animation-delay:.55s}.aging-strip div:nth-child(4){animation-delay:.65s}.aging-strip div:nth-child(5){animation-delay:.75s}
+@keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.aging-legend span{animation:fadein .4s ease both}
+.aging-legend span:nth-child(1){animation-delay:.6s}.aging-legend span:nth-child(2){animation-delay:.7s}.aging-legend span:nth-child(3){animation-delay:.8s}.aging-legend span:nth-child(4){animation-delay:.9s}.aging-legend span:nth-child(5){animation-delay:1s}
+@keyframes fadein{from{opacity:0}}
+.hero:after{content:"";position:absolute;top:0;bottom:0;width:40%;left:-45%;background:linear-gradient(100deg,transparent,rgba(226,194,91,.10),transparent);animation:sheen 2.2s var(--ease) .9s 1 both;pointer-events:none}
+@keyframes sheen{to{left:110%}}
+.qa a{transition:transform .25s var(--ease),box-shadow .25s var(--ease),border-color .2s}
+.qa a:hover{transform:translateY(-3px);box-shadow:0 12px 28px -14px rgba(14,39,71,.45)}
+.qa a .ic{transition:transform .3s var(--ease),background .2s}
+.qa a:hover .ic{transform:scale(1.08) rotate(-4deg)}
+.qa a:active{transform:translateY(-1px) scale(.99)}
+.ledger>div{transition:background .2s}
+.ledger>div:hover{background:var(--surface-2)}
+
+/* Kartu & daftar */
+.card{transition:box-shadow .25s var(--ease),border-color .2s}
+.list-row{transition:background .15s,padding .2s var(--ease)}
+.card-b .list-row:hover{background:var(--surface-2);padding-left:8px;padding-right:8px;margin:0 -8px;border-radius:8px}
+.tbl tbody tr{animation:fadein .35s ease both}
+.tbl tbody tr:nth-child(1){animation-delay:.03s}.tbl tbody tr:nth-child(2){animation-delay:.06s}.tbl tbody tr:nth-child(3){animation-delay:.09s}.tbl tbody tr:nth-child(4){animation-delay:.12s}.tbl tbody tr:nth-child(5){animation-delay:.15s}.tbl tbody tr:nth-child(6){animation-delay:.18s}.tbl tbody tr:nth-child(7){animation-delay:.21s}.tbl tbody tr:nth-child(8){animation-delay:.24s}.tbl tbody tr:nth-child(n+9){animation-delay:.27s}
+.tbl tbody td{transition:background .15s}
+.tbl tr.clickable td:first-child{transition:box-shadow .2s}
+.tbl tr.clickable:hover td:first-child{box-shadow:inset 3px 0 0 var(--gold)}
+
+/* Tombol */
+.btn{transition:background .15s,border-color .15s,transform .12s var(--ease),box-shadow .2s}
+.btn:active:not(:disabled){transform:scale(.97)}
+.btn.primary:hover,.btn.gold:hover{box-shadow:0 6px 16px -8px rgba(14,39,71,.55)}
+.btn .ic{transition:transform .25s var(--ease)}
+#create-btn:hover .ic{transform:rotate(90deg)}
+.icon-btn:hover .ic{transform:scale(1.1)}
+#theme-btn:active .ic{transform:rotate(180deg)}
+
+/* Menu samping */
+.nav a{transition:background .18s,color .18s,padding-left .2s var(--ease)}
+.nav a:hover{padding-left:14px}
+.app.mini .nav a:hover{padding-left:10px}
+.nav a.active:before{animation:barin .35s var(--ease-out)}
+@keyframes barin{from{transform:scaleY(0)}}
+.nav a .ic{transition:transform .2s var(--ease)}
+.nav a:hover .ic{transform:translateX(1px) scale(1.06)}
+.sidebar{transition:transform .3s var(--ease-out),width .25s var(--ease)}
+.app.nav-open .backdrop{animation:fadein .25s ease}
+
+/* Lonceng notifikasi bergoyang sekali bila ada yang belum dibaca */
+.bell .n{animation:pop .4s var(--ease-out) .3s both}
+.bell:has(.n) .ic{animation:ring 1s ease .6s 1}
+@keyframes ring{0%,100%{transform:rotate(0)}15%{transform:rotate(14deg)}30%{transform:rotate(-12deg)}45%{transform:rotate(8deg)}60%{transform:rotate(-5deg)}75%{transform:rotate(2deg)}}
+
+/* Status simpan */
+.save-pill{transition:color .3s}
+.save-pill.saving{animation:breathe 1s ease-in-out infinite}
+@keyframes breathe{50%{opacity:.55}}
+
+/* Tab: garis bawah meluncur */
+.tabs button{position:relative;border-bottom-color:transparent!important}
+.tabs button:after{content:"";position:absolute;left:14px;right:14px;bottom:-1px;height:2px;background:var(--gold);transform:scaleX(0);transition:transform .25s var(--ease)}
+.tabs button.active:after{transform:scaleX(1)}
+
+/* Modal, palet, menu Buat, kolom pilih */
+.modal-bg{animation:fadein .2s ease}
+.modal{animation:modalin .3s var(--ease-out)}
+@keyframes modalin{from{opacity:0;transform:translateY(16px) scale(.97)}}
+.modal-bg.closing{animation:fadeout .18s ease forwards}
+.modal-bg.closing .modal{animation:modalout .18s ease forwards}
+@keyframes fadeout{to{opacity:0}}
+@keyframes modalout{to{opacity:0;transform:translateY(10px) scale(.98)}}
+.create-menu:not(.hidden){animation:dropin .22s var(--ease-out);transform-origin:top right}
+.create-menu a{transition:background .15s,transform .2s var(--ease)}
+.create-menu a:hover{transform:translateX(3px)}
+@keyframes dropin{from{opacity:0;transform:translateY(-6px) scale(.96)}}
+.ss-pop{animation:dropin .18s var(--ease-out);transform-origin:top}
+.pal-item{transition:background .12s}
+.pal-item.sel .ic{animation:pop .25s var(--ease-out)}
+
+/* Toast masuk dari kanan, keluar memudar */
+.toast{animation:toastin .4s var(--ease-out)}
+.toast.out{animation:toastout .3s ease forwards}
+@keyframes toastin{from{opacity:0;transform:translateX(30px) scale(.96)}}
+@keyframes toastout{to{opacity:0;transform:translateX(20px)}}
+.toast .ti{animation:pop .4s var(--ease-out) .1s both}
+
+/* Input */
+.input{transition:border-color .15s,box-shadow .2s var(--ease),background .2s}
+.summary-box .r.total span:last-child{transition:color .3s}
+.flash{animation:flash .6s ease}
+@keyframes flash{0%{color:var(--gold)}100%{}}
+.sticky-actions{animation:slideup .4s var(--ease-out) .2s both}
+@keyframes slideup{from{transform:translateY(100%);opacity:0}}
+
+/* Layar masuk */
+.login-hero:before{animation:drift 30s linear infinite}
+@keyframes drift{to{background-position:0 320px}}
+.login-hero h1,.login-hero p{animation:rise .7s var(--ease-out) both}
+.login-hero p{animation-delay:.12s}
+.login-card{animation:rise .6s var(--ease-out) .1s both}
+.brand-mark .logo{transition:transform .4s var(--ease)}
+.brand-mark:hover .logo{transform:rotate(-8deg) scale(1.05)}
+
+/* Bilah bawah HP */
+.bottom-nav a,.bottom-nav button{transition:color .2s,transform .15s var(--ease)}
+.bottom-nav a:active,.bottom-nav button:active{transform:scale(.92)}
+.bottom-nav .plus .ic{transition:transform .25s var(--ease)}
+.bottom-nav .plus:active .ic{transform:rotate(90deg)}
+
+@media (prefers-reduced-motion:reduce){.login-hero:before,.hero:after{animation:none!important}}

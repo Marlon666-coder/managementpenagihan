@@ -52,7 +52,7 @@ Pages.dasbor = {
     const first = (Auth.user().name || '').split(/\s+/).find(w => !/^(ir|dr|drs|h)\.?$/i.test(w)) || '';
     const AG_COL = ['#5fcf9f', '#e2c25b', '#7fb0ec', '#f2917c', '#c0566a'];
     const sentence = !owed ? `Tidak ada tagihan yang belum dibayar. <span class="okc">Semua faktur sudah lunas.</span>`
-      : `Pelanggan masih berutang <b>${U.rp(owed)}</b> dari ${allRec.length} faktur. ${lateAll > 0 ? `<span class="late">${U.rp(lateAll)}</span> di antaranya sudah lewat jatuh tempo.` : 'Belum ada yang lewat jatuh tempo.'}`;
+      : `Pelanggan masih berutang <b data-count="${owed}">${U.rp(owed)}</b> dari ${allRec.length} faktur. ${lateAll > 0 ? `<span class="late" data-count="${lateAll}">${U.rp(lateAll)}</span> di antaranya sudah lewat jatuh tempo.` : 'Belum ada yang lewat jatuh tempo.'}`;
     const can = (p) => Auth.can(p);
     const qa = [
       can('invoice.draft') && ['#/faktur/baru', 'inv', 'Buat faktur', 'Tagihan baru', true],
@@ -79,9 +79,9 @@ Pages.dasbor = {
             <input type="date" class="input" id="f-from" value="${U.esc(f.from)}" aria-label="Dari tanggal" title="Dari tanggal"><input type="date" class="input" id="f-to" value="${U.esc(f.to)}" aria-label="Sampai tanggal" title="Sampai tanggal">
             <button class="btn sm primary" id="f-go">Terapkan</button>${f.year || f.from || f.to ? '<button class="btn sm ghost" id="f-reset">Semua periode</button>' : '<span id="f-reset"></span>'}</div></div>
         <div class="ledger">
-          ${[['Total tagihan', U.rp(totalTagihan), `${invRecs.length} faktur terbit${obs.length ? ' + saldo awal' : ''}`, ''], ['Pembayaran diterima', U.rp(diterima), `${pays.length} transaksi`, 'ok'], ['Total piutang', U.rp(piutang), 'Belum dibayar', ''], ['Lewat jatuh tempo', U.rp(lewat), piutang ? `${Math.round(lewat / piutang * 100)}% dari piutang` : 'Tidak ada', lewat ? 'danger' : ''],
-            ['Pelanggan aktif', U.fmtN(nCust), 'Terdaftar', ''], ['Faktur lunas', U.fmtN(lunas), 'Selesai dibayar', 'ok'], ['Faktur belum dibayar', U.fmtN(belum), 'Belum ada pembayaran', ''], ['Faktur dicicil', U.fmtN(cicil), 'Dibayar sebagian', '']]
-            .map(([l, v, sub, c]) => `<div><div class="lbl">${l}</div><div class="val ${c}">${v}</div><div class="sub">${sub}</div></div>`).join('')}
+          ${[['Total tagihan', totalTagihan, `${invRecs.length} faktur terbit${obs.length ? ' + saldo awal' : ''}`, ''], ['Pembayaran diterima', diterima, `${pays.length} transaksi`, 'ok'], ['Total piutang', piutang, 'Belum dibayar', ''], ['Lewat jatuh tempo', lewat, piutang ? `${Math.round(lewat / piutang * 100)}% dari piutang` : 'Tidak ada', lewat ? 'danger' : ''],
+            ['Pelanggan aktif', nCust, 'Terdaftar', '', 'n'], ['Faktur lunas', lunas, 'Selesai dibayar', 'ok', 'n'], ['Faktur belum dibayar', belum, 'Belum ada pembayaran', '', 'n'], ['Faktur dicicil', cicil, 'Dibayar sebagian', '', 'n']]
+            .map(([l, v, sub, c, f]) => `<div><div class="lbl">${l}</div><div class="val ${c}" data-count="${v}" data-fmt="${f || 'rp'}">${f ? U.fmtN(v) : U.rp(v)}</div><div class="sub">${sub}</div></div>`).join('')}
         </div></div>
       <div class="grid g2">
         <div class="card"><div class="card-h"><h3>Grafik penagihan bulanan</h3><span class="muted small" style="margin-left:auto">${U.monthLabel(months[0])} – ${U.monthLabel(months[11])}</span></div><div class="card-b"><div class="chart-box"><canvas id="ch-bill"></canvas></div></div></div>
@@ -96,6 +96,7 @@ Pages.dasbor = {
           ${recent.map(r => `<div class="list-row"><div class="grow"><a class="t" href="${r.link}">${U.esc(r.no)}</a><div class="s">${r.kind} · ${U.d(r.date)} · ${U.esc(Svc.custName(r.cust))}</div></div><div style="text-align:right"><div class="num bold ${r.kind === 'Pembayaran' ? 'text-ok' : ''}">${r.kind === 'Pembayaran' ? '+' : ''}${U.rp(r.amount)}</div>${r.st}</div></div>`).join('') || '<div class="empty">Belum ada transaksi</div>'}</div></div>
       </div>`;
 
+    U.countUp(el);
     const go = () => {
       const p = new URLSearchParams();
       const y = U.$('#f-year').value, m = U.$('#f-month').value, fr = U.$('#f-from').value, t = U.$('#f-to').value;
@@ -114,8 +115,8 @@ Pages.dasbor = {
     App.chart(U.$('#ch-bill'), { type: 'bar', data: { labels, datasets: [
       { label: 'Tagihan diterbitkan', data: billM, backgroundColor: dark ? '#7fb0ec' : '#0e2747', borderRadius: 6, maxBarThickness: 24 },
       { label: 'Pembayaran diterima', data: payM, backgroundColor: '#c9a227', borderRadius: 6, maxBarThickness: 24 }] },
-      options: { maintainAspectRatio: false, plugins: { tooltip: money, legend: { position: 'bottom' } }, scales: { y: { min: 0, suggestedMax: 1000000, ticks: { callback: (v) => U.short(v) } }, x: { grid: { display: false } } } } });
+      options: { maintainAspectRatio: false, animation: U.reduced() ? false : { duration: 900, easing: 'easeOutQuart', delay: (c) => c.type === 'data' && c.mode === 'default' ? c.dataIndex * 45 + c.datasetIndex * 120 : 0 }, plugins: { tooltip: money, legend: { position: 'bottom' } }, scales: { y: { min: 0, suggestedMax: 1000000, ticks: { callback: (v) => U.short(v) } }, x: { grid: { display: false } } } } });
     App.chart(U.$('#ch-pay'), { type: 'line', data: { labels, datasets: [{ label: 'Penerimaan', data: payM, borderColor: '#c9a227', backgroundColor: 'rgba(201,162,39,.15)', fill: true, tension: .3, cubicInterpolationMode: 'monotone', pointRadius: 3, pointBackgroundColor: '#0f2a4a' }] },
-      options: { maintainAspectRatio: false, plugins: { tooltip: money, legend: { display: false } }, scales: { y: { min: 0, suggestedMax: 1000000, ticks: { callback: (v) => U.short(v) } }, x: { grid: { display: false } } } } });
+      options: { maintainAspectRatio: false, animation: U.reduced() ? false : { duration: 1200, easing: 'easeOutQuart' }, plugins: { tooltip: money, legend: { display: false } }, scales: { y: { min: 0, suggestedMax: 1000000, ticks: { callback: (v) => U.short(v) } }, x: { grid: { display: false } } } } });
   },
 };

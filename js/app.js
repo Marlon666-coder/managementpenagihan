@@ -367,6 +367,7 @@ const App = (() => {
     const el = U.$('#page');
     if (!page) { el.innerHTML = `<div class="card"><div class="empty">Halaman tidak ditemukan. <a href="#/dasbor">Kembali ke dasbor</a></div></div>`; return; }
     if (page.perm && !Auth.can(page.perm)) { el.innerHTML = UI.deny(); return; }
+    el.classList.remove('page-enter'); void el.offsetWidth; el.classList.add('page-enter');
     try { page.render(el, parts.slice(1), query); }
     catch (err) { console.error(err); el.innerHTML = `<div class="alert danger">Terjadi kesalahan: ${U.esc(err.message)}</div>`; }
     window.scrollTo(0, 0);
@@ -455,7 +456,7 @@ const App = (() => {
     const st = Store.status;
     const map = { saved: ['● Tersimpan', 'var(--ok)'], saving: ['● Menyimpan…', '#c98a0a'], error: ['● Gagal menyimpan', 'var(--danger)'], conflict: ['● Konflik data', 'var(--danger)'], idle: ['● Terhubung', 'var(--ok)'] };
     const [t, c] = map[st] || map.idle;
-    el.textContent = t; el.style.color = c; el.title = 'Folder database: ' + Store.folderName;
+    el.textContent = t; el.style.color = c; el.title = 'Folder database: ' + Store.folderName; el.classList.toggle('saving', st === 'saving');
   }
 
   // ---------- Layar penyiapan database ----------

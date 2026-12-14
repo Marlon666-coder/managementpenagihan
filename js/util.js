@@ -66,6 +66,17 @@ const U = (() => {
   const monthKey = (iso) => iso.slice(0, 7);
   const monthLabel = (ym) => { const [y, m] = ym.split('-'); return BULAN[+m - 1].slice(0, 3) + ' ' + y; };
 
+  const reduced = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Angka berhitung naik (dasbor). el.dataset.count = nilai, el.dataset.fmt = 'rp' | 'n'
+  function countUp(root) {
+    $$('[data-count]', root).forEach(el => {
+      const to = Number(el.dataset.count) || 0, fmt = el.dataset.fmt === 'n' ? fmtN : rp;
+      if (reduced() || !to) { el.textContent = fmt(to); return; }
+      const dur = 900, t0 = performance.now();
+      const step = (now) => { const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3); el.textContent = fmt(Math.round(to * e)); if (p < 1) requestAnimationFrame(step); };
+      el.textContent = fmt(0); requestAnimationFrame(step);
+    });
+  }
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
   const by = (k, dir = 1) => (a, b) => (a[k] > b[k] ? dir : a[k] < b[k] ? -dir : 0);
   const sum = (arr, f) => arr.reduce((s, x) => s + (f === undefined ? (x || 0) : typeof f === 'function' ? f(x) : x[f] || 0), 0);
@@ -84,7 +95,7 @@ const U = (() => {
     t.className = 'toast ' + type; t.setAttribute('role', 'status');
     t.innerHTML = `<span class="ti">${type === 'err' ? '!' : type === 'ok' ? '✓' : 'i'}</span><span></span>`; t.lastChild.textContent = msg;
     box.appendChild(t);
-    setTimeout(() => t.remove(), 3800);
+    setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, 3800);
   }
 
   // Modal generik. opts: {title, body(html), size, onOpen(el), buttons:[{label, cls, onClick(el)->false to keep open}]}
@@ -98,7 +109,8 @@ const U = (() => {
       <div class="modal-f">${btns}</div></div>`;
     document.body.appendChild(bg);
     bg.addEventListener('submit', (ev) => ev.preventDefault());
-    const close = () => { bg.remove(); document.removeEventListener('keydown', onKey); opts.onClose && opts.onClose(); };
+    let closed = false;
+    const close = () => { if (closed) return; closed = true; document.removeEventListener('keydown', onKey); bg.classList.add('closing'); setTimeout(() => bg.remove(), reduced() ? 0 : 180); opts.onClose && opts.onClose(); };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     document.addEventListener('keydown', onKey);
     $('.x', bg).onclick = close;
@@ -180,5 +192,5 @@ const U = (() => {
   }
 
   return { TZ, esc, toInt, num, rp, rpS, fmtN, short, terbilang, today, nowISO, nowWita, fmtDT, d, dLong, BULAN, addDays, addMonths, diffDays, monthKey, monthLabel,
-    uid, by, sum, debounce, readDataURL, initials, waNumber, $, $$, toast, modal, confirm, prompt, formData, bindMoney, opt, fileToDataURL, download, openAttachment, sha256 };
+    uid, by, sum, debounce, readDataURL, countUp, reduced, initials, waNumber, $, $$, toast, modal, confirm, prompt, formData, bindMoney, opt, fileToDataURL, download, openAttachment, sha256 };
 })();
