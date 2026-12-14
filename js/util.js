@@ -143,22 +143,34 @@ const U = (() => {
   const opt = (list, val, vk = 'id', lk = 'name', empty) => (empty !== undefined ? `<option value="">${esc(empty)}</option>` : '') +
     list.map(x => { const v = typeof x === 'object' ? x[vk] : x; const l = typeof x === 'object' ? (typeof lk === 'function' ? lk(x) : x[lk]) : x; return `<option value="${esc(v)}" ${String(v) === String(val ?? '') ? 'selected' : ''}>${esc(l)}</option>`; }).join('');
 
-  const fileToDataURL = (file, maxKB = 2048) => new Promise((res, rej) => {
-    if (!file) return res(null);
-    if (file.size > maxKB * 1024) return rej(new Error(`Ukuran berkas maksimal ${maxKB >= 1024 ? (maxKB / 1024) + ' MB' : maxKB + ' KB'}`));
-    const r = new FileReader(); r.onload = () => res({ name: file.name, type: file.type, size: file.size, data: r.result }); r.onerror = rej; r.readAsDataURL(file);
-  });
+  // Lampiran: di mode folder disimpan sebagai berkas terpisah (lampiran/…); opts.inline → selalu data URL (logo, tanda tangan)
+  const readDataURL = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+  async function fileToDataURL(file, maxKB = 2048, opts = {}) {
+    if (!file) return null;
+    if (file.size > maxKB * 1024) throw new Error(`Ukuran berkas maksimal ${maxKB >= 1024 ? (maxKB / 1024) + ' MB' : maxKB + ' KB'}`);
+    if (!opts.inline && typeof DB !== 'undefined' && DB.mode === 'folder') {
+      const path = await Store.saveAttachment(file, file.name);
+      return { name: file.name, type: file.type, size: file.size, file: path };
+    }
+    return { name: file.name, type: file.type, size: file.size, data: await readDataURL(file) };
+  }
   function download(name, content, type = 'application/json') {
     const blob = content instanceof Blob ? content : new Blob([content], { type });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
-  function openAttachment(att) {
+  async function openAttachment(att) {
     if (!att) return;
     const w = window.open('', '_blank');
     if (!w) return toast('Popup diblokir browser', 'err');
-    if (att.type && att.type.startsWith('image/')) w.document.write(`<title>${esc(att.name)}</title><img src="${att.data}" style="max-width:100%">`);
-    else w.document.write(`<title>${esc(att.name)}</title><iframe src="${att.data}" style="border:0;width:100%;height:100vh"></iframe>`);
+    try {
+      let url = att.data;
+      if (att.file) { const f = await Store.readAttachment(att.file); url = URL.createObjectURL(new Blob([f], { type: att.type || f.type })); }
+      if (!url) throw new Error(att.omitted ? 'Lampiran tidak disertakan pada cadangan otomatis' : 'Lampiran tidak ditemukan');
+      if (att.file) { w.location.href = url; return; }
+      if (att.type && att.type.startsWith('image/')) w.document.write(`<title>${esc(att.name)}</title><img src="${url}" style="max-width:100%">`);
+      else w.document.write(`<title>${esc(att.name)}</title><iframe src="${url}" style="border:0;width:100%;height:100vh"></iframe>`);
+    } catch (e) { w.close(); toast('Gagal membuka lampiran: ' + e.message + (att.file ? ' (berkas ' + att.file + ' tidak ada di folder database)' : ''), 'err'); }
   }
 
   async function sha256(str) {
@@ -167,5 +179,5 @@ const U = (() => {
   }
 
   return { TZ, esc, toInt, num, rp, rpS, fmtN, short, terbilang, today, nowISO, nowWita, fmtDT, d, dLong, BULAN, addDays, addMonths, diffDays, monthKey, monthLabel,
-    uid, by, sum, debounce, initials, waNumber, $, $$, toast, modal, confirm, prompt, formData, bindMoney, opt, fileToDataURL, download, openAttachment, sha256 };
+    uid, by, sum, debounce, readDataURL, initials, waNumber, $, $$, toast, modal, confirm, prompt, formData, bindMoney, opt, fileToDataURL, download, openAttachment, sha256 };
 })();

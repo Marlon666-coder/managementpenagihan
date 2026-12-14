@@ -99,6 +99,7 @@ const Reports = (() => {
       return { columns: [{ key: 'date', label: 'Tanggal', date: true }, { key: 'no', label: 'No. pembayaran' }, { key: 'cust', label: 'Pelanggan' }, { key: 'kind', label: 'Jenis' }, { key: 'amount', label: 'Nominal', num: true, money: true }, { key: 'used', label: 'Sudah dialokasikan', num: true, money: true }, { key: 'left', label: 'Sisa', num: true, money: true }], rows, totals: tot(rows, ['amount', 'used', 'left']),
         summary: [{ label: 'Saldo kredit pelanggan saat ini', value: U.rp(credit) }, { label: 'Total pengembalian dana', value: U.rp(U.sum(DB.s.refunds.filter(r => r.status !== 'batal' && (!f.customerId || r.customerId === f.customerId)), 'amount')) }] };
     } },
+    laba_rugi: { title: 'Laporan Laba Rugi Sederhana', run: f => profitLoss(f) },
     koreksi: { title: 'Laporan Koreksi Transaksi', run: f => {
       const rows = [];
       DB.s.invoices.filter(i => i.status === 'batal').forEach(i => rows.push({ date: (i.cancelledAt || '').slice(0, 10), type: 'Pembatalan faktur', no: i.no, cust: Svc.custName(i.customerId), amount: i.total, by: i.cancelledBy, reason: i.cancelReason }));
@@ -111,6 +112,32 @@ const Reports = (() => {
       return { columns: [{ key: 'date', label: 'Tanggal', date: true }, { key: 'type', label: 'Jenis koreksi' }, { key: 'no', label: 'Nomor' }, { key: 'cust', label: 'Pelanggan' }, { key: 'amount', label: 'Nominal', num: true, money: true }, { key: 'by', label: 'Oleh' }, { key: 'reason', label: 'Alasan' }], rows: out, totals: tot(out, ['amount']) };
     } },
   };
+  function profitLoss(f) {
+    const invs = DB.s.invoices.filter(i => i.status === 'terbit' && inR(i.date, f));
+    let dpp = 0, tax = 0, cogs = 0;
+    invs.forEach(i => { const t = Calc.totals(i); dpp += t.dpp + t.extra; tax += t.tax; i.items.forEach(it => { const p = DB.get('products', it.productId); cogs += Math.round(U.num(it.qty) * ((p && p.cost) || 0)); }); });
+    const cn = U.sum(DB.s.creditNotes.filter(c => c.status !== 'batal' && inR(c.date, f)), 'amount');
+    const exps = DB.s.expenses.filter(x => x.status !== 'batal' && inR(x.date, f));
+    const byCat = {}; exps.forEach(x => byCat[x.category] = (byCat[x.category] || 0) + x.amount);
+    const opex = U.sum(exps, 'amount');
+    const showCost = Auth.can('cost.view');
+    const net = dpp - cn - (showCost ? cogs : 0) - opex;
+    const rows = [
+      { label: 'PENDAPATAN', value: null },
+      { label: '   Penjualan barang & jasa (sebelum pajak)', value: dpp },
+      { label: '   Dikurangi: nota koreksi tagihan', value: -cn },
+      { label: 'Pendapatan bersih', value: dpp - cn },
+      ...(showCost ? [{ label: '   Harga pokok (harga modal barang/jasa terjual)', value: -cogs }, { label: 'LABA KOTOR', value: dpp - cn - cogs }] : []),
+      { label: 'BEBAN OPERASIONAL', value: null },
+      ...Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: '   ' + k, value: -v })),
+      { label: 'Total beban operasional', value: -opex },
+      { label: 'LABA (RUGI) BERSIH', value: net },
+      { label: 'Catatan: pajak keluaran (PPN) yang ditagih', value: tax },
+    ].map(r => ({ label: r.label, value: r.value === null ? '' : r.value }));
+    return { columns: [{ key: 'label', label: 'Keterangan' }, { key: 'value', label: 'Jumlah', num: true, money: true }], rows,
+      summary: [{ label: 'Pendapatan bersih', value: U.rp(dpp - cn) }, ...(showCost ? [{ label: 'Laba kotor', value: U.rpS(dpp - cn - cogs) }] : []), { label: 'Beban operasional', value: U.rp(opex) }, { label: 'Laba bersih', value: U.rpS(net) }],
+      sub: 'Basis akrual (tanggal faktur), belum termasuk PPh. Bukan laporan keuangan resmi.' + (showCost ? '' : ' Harga pokok tidak ditampilkan sesuai hak akses.') };
+  }
   function salesReport(f, kind) {
     const rows = sales(f, kind), cost = Auth.can('cost.view');
     const columns = [{ key: 'code', label: 'Kode' }, { key: 'name', label: kind === 'barang' ? 'Barang' : 'Jasa' }, { key: 'cat', label: 'Kategori usaha' }, { key: 'qty', label: 'Jumlah', num: true }, { key: 'unit', label: 'Satuan' }, { key: 'sales', label: 'Nilai penjualan', num: true, money: true }];
@@ -120,7 +147,7 @@ const Reports = (() => {
   const LIST = [['harian', 'Penagihan harian'], ['bulanan', 'Penagihan bulanan'], ['tahunan', 'Penagihan tahunan'], ['penerimaan', 'Penerimaan pembayaran'], ['piutang_semua', 'Piutang seluruh pelanggan'],
     ['piutang_pelanggan', 'Piutang per pelanggan'], ['umur', 'Umur piutang'], ['lunas', 'Faktur lunas'], ['belum', 'Faktur belum lunas'], ['sebagian', 'Faktur dibayar sebagian'], ['batal', 'Faktur dibatalkan'],
     ['jual_barang', 'Penjualan barang'], ['jual_jasa', 'Penjualan jasa'], ['kontrak', 'Kontrak pelanggan'], ['pengeluaran', 'Pengeluaran operasional'], ['arus_kas', 'Arus kas sederhana'],
-    ['per_rekening', 'Penerimaan per rekening bank'], ['rekening_koran', 'Rekening koran pelanggan'], ['uang_muka', 'Uang muka pelanggan'], ['koreksi', 'Koreksi transaksi']];
+    ['per_rekening', 'Penerimaan per rekening bank'], ['rekening_koran', 'Rekening koran pelanggan'], ['uang_muka', 'Uang muka pelanggan'], ['koreksi', 'Koreksi transaksi'], ['laba_rugi', 'Laba rugi sederhana']];
 
   function run(key, f) {
     const d = DEFS[key];
@@ -132,7 +159,7 @@ const Reports = (() => {
     if (typeof XLSX === 'undefined') await Docs.loadScript('assets/vendor/xlsx.full.min.js');
     const co = DB.s.settings.company;
     const aoa = [[co.name], [r.title], [r.subtitle], [`Dicetak ${U.nowWita()} WITA`], [], r.columns.map(c => c.label)];
-    r.rows.forEach(row => aoa.push(r.columns.map(c => { const v = row[c.key]; return c.money || (c.num && typeof v === 'number') ? Number(v) || 0 : c.date ? U.d(v) : (v ?? ''); })));
+    r.rows.forEach(row => aoa.push(r.columns.map(c => { const v = row[c.key]; return v === '' ? '' : c.money || (c.num && typeof v === 'number') ? Number(v) || 0 : c.date ? U.d(v) : (v ?? ''); })));
     if (r.totals) aoa.push(r.columns.map((c, i) => i === 0 ? 'TOTAL' : r.totals[c.key] !== undefined ? r.totals[c.key] : ''));
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     ws['!cols'] = r.columns.map(c => ({ wch: c.money ? 18 : c.num ? 12 : c.date ? 12 : Math.max(14, Math.min(48, c.label.length + 6)) }));
@@ -240,7 +267,7 @@ const Reports = (() => {
       out.innerHTML = `<div class="card"><div class="card-h"><div><h3>${e(r.title)}</h3><div class="small muted">${e(r.subtitle)}</div></div><div class="actions"><button class="btn sm" id="xpdf">PDF / Cetak</button><button class="btn sm gold" id="xxls">Excel</button></div></div>
         ${r.summary ? `<div class="card-b grid g4" style="padding-bottom:0">${r.summary.map(s => `<div class="summary-box"><div class="small muted">${e(s.label)}</div><div class="bold" style="font-size:16px">${e(s.value)}</div></div>`).join('')}</div>` : ''}
         <div class="table-wrap" style="margin-top:8px"><table class="tbl"><thead><tr>${r.columns.map(c => `<th class="${c.num ? 'num' : ''}">${e(c.label)}</th>`).join('')}</tr></thead><tbody>
-        ${r.rows.map(row => `<tr>${r.columns.map(c => { const v = row[c.key]; return `<td class="${c.num ? 'num' : ''}">${c.money ? U.rpS(v) : c.date ? U.d(v) : typeof v === 'number' ? U.fmtN(v) : e(v ?? '')}</td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="${r.columns.length}" class="empty">Tidak ada data untuk filter ini</td></tr>`}</tbody>
+        ${r.rows.map(row => `<tr>${r.columns.map(c => { const v = row[c.key]; return `<td class="${c.num ? 'num' : ''}">${c.money ? (v === '' || v == null ? '' : U.rpS(v)) : c.date ? U.d(v) : typeof v === 'number' ? U.fmtN(v) : e(v ?? '')}</td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="${r.columns.length}" class="empty">Tidak ada data untuk filter ini</td></tr>`}</tbody>
         ${r.totals && r.rows.length ? `<tfoot><tr>${r.columns.map((c, i) => `<td class="${c.num ? 'num' : ''}">${i === 0 ? 'TOTAL' : r.totals[c.key] !== undefined ? (c.money ? U.rpS(r.totals[c.key]) : U.fmtN(r.totals[c.key])) : ''}</td>`).join('')}</tr></tfoot>` : ''}</table></div></div>`;
       U.$('#xpdf').onclick = () => Docs.report(r);
       U.$('#xxls').onclick = async () => { try { await Reports.excel(r); U.toast('File Excel diunduh', 'ok'); } catch (err) { U.toast(err.message, 'err'); } };

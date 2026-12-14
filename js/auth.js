@@ -10,25 +10,78 @@ const Auth = (() => {
   const compare = (pw, h) => new Promise((res) => bcrypt().compare(pw, h, (e, ok) => res(!e && ok)));
 
   function attempts() { try { return JSON.parse(localStorage.getItem(LOCK) || '{}'); } catch { return {}; } }
+  function checkLock(key) { const rec = attempts()[key] || { n: 0, until: 0 }; if (rec.until > Date.now()) throw new Error(`Dikunci sementara karena terlalu banyak percobaan. Coba lagi dalam ${Math.ceil((rec.until - Date.now()) / 60000)} menit.`); }
+  function fail(key) {
+    const at = attempts(), rec = at[key] || { n: 0, until: 0 };
+    rec.n++; if (rec.n >= (DB.s.settings.maxLoginAttempts || 5)) { rec.until = Date.now() + 5 * 60000; rec.n = 0; }
+    at[key] = rec; localStorage.setItem(LOCK, JSON.stringify(at));
+  }
+  function clearFail(key) { const at = attempts(); delete at[key]; localStorage.setItem(LOCK, JSON.stringify(at)); }
+  let pending = null; // pengguna yang sudah lolos kata sandi dan menunggu kode verifikasi dua langkah
   async function login(username, password) {
     username = String(username || '').trim().toLowerCase();
-    const at = attempts(), rec = at[username] || { n: 0, until: 0 };
-    if (rec.until > Date.now()) throw new Error(`Akun dikunci sementara. Coba lagi dalam ${Math.ceil((rec.until - Date.now()) / 60000)} menit.`);
+    checkLock(username);
     const u = DB.s.users.find(x => x.username.toLowerCase() === username);
     const ok = u ? await compare(password, u.passHash) : (await compare(password, '$2a$10$HeEjegWQEoCpXpDrydj44eiL5my2yHzyc2PkjeWPaEGXKZoxWYCEe'), false);
     if (!ok || !u.active) {
-      rec.n++; if (rec.n >= (DB.s.settings.maxLoginAttempts || 5)) { rec.until = Date.now() + 5 * 60000; rec.n = 0; }
-      at[username] = rec; localStorage.setItem(LOCK, JSON.stringify(at));
+      fail(username);
       DB.tx(() => DB.log('Gagal masuk', 'Keamanan', username, u && !u.active ? 'Akun nonaktif' : 'Nama pengguna atau kata sandi salah'));
       throw new Error(u && !u.active && ok ? 'Akun Anda dinonaktifkan. Hubungi administrator.' : 'Nama pengguna atau kata sandi salah');
     }
-    delete at[username]; localStorage.setItem(LOCK, JSON.stringify(at));
+    if (u.totpSecret) { pending = { id: u.id, at: Date.now() }; const e = new Error('Masukkan kode verifikasi dua langkah'); e.need2fa = true; throw e; }
+    return finish(u);
+  }
+  async function verify2FA(code) {
+    if (!pending || Date.now() - pending.at > 5 * 60000) { pending = null; throw new Error('Sesi verifikasi kedaluwarsa. Masuk ulang.'); }
+    const u = DB.get('users', pending.id);
+    checkLock(u.username);
+    if (!(await Crypto.verifyTotp(u.totpSecret, code))) {
+      fail(u.username);
+      DB.tx(() => DB.log('Gagal masuk', 'Keamanan', u.username, 'Kode verifikasi dua langkah salah'));
+      throw new Error('Kode verifikasi salah atau kedaluwarsa');
+    }
+    pending = null;
+    return finish(u, ' (dengan verifikasi dua langkah)');
+  }
+  function finish(u, note = '') {
+    clearFail(u.username.toLowerCase());
     current = u;
     sessionStorage.setItem(SESSION, JSON.stringify({ id: u.id, at: Date.now() }));
-    DB.tx(() => { u.lastLogin = U.nowISO(); DB.log('Masuk', 'Keamanan', u.username, 'Berhasil masuk'); });
+    DB.tx(() => { u.lastLogin = U.nowISO(); DB.log('Masuk', 'Keamanan', u.username, 'Berhasil masuk' + note); });
     startIdle();
     return u;
   }
+
+  // ---- Kode pemulihan administrator ----
+  async function newRecoveryCode() {
+    const code = Crypto.recoveryCode();
+    const h = await hash(Crypto.normCode(code));
+    DB.tx(st => { st.settings.recoveryHash = h; st.settings.recoveryAt = U.nowISO(); DB.log('Buat', 'Keamanan', 'Kode pemulihan', 'Kode pemulihan administrator dibuat ulang'); });
+    return code;
+  }
+  async function recover(code, username, newPw) {
+    checkLock('__pemulihan__');
+    if (!DB.s.settings.recoveryHash) throw new Error('Database ini belum memiliki kode pemulihan');
+    if (!(await compare(Crypto.normCode(code), DB.s.settings.recoveryHash))) {
+      fail('__pemulihan__'); DB.tx(() => DB.log('Gagal pemulihan', 'Keamanan', username, 'Kode pemulihan salah'));
+      throw new Error('Kode pemulihan salah');
+    }
+    const u = DB.s.users.find(x => x.username.toLowerCase() === String(username || '').trim().toLowerCase() && x.role === 'admin');
+    if (!u) throw new Error('Nama pengguna administrator tidak ditemukan');
+    if (!newPw || newPw.length < 8 || !/[A-Za-z]/.test(newPw) || !/\d/.test(newPw)) throw new Error('Kata sandi baru minimal 8 karakter dengan huruf dan angka');
+    const h = await hash(newPw);
+    DB.tx(() => { u.passHash = h; u.active = true; delete u.totpSecret; DB.log('Pemulihan akun', 'Keamanan', u.username, 'Kata sandi diatur ulang dengan kode pemulihan; verifikasi dua langkah dinonaktifkan'); });
+    clearFail('__pemulihan__'); clearFail(u.username.toLowerCase());
+    return newRecoveryCode(); // kode lama tidak berlaku lagi
+  }
+
+  // ---- Verifikasi dua langkah (TOTP) ----
+  async function enable2FA(userId, secret, code) {
+    if (!(await Crypto.verifyTotp(secret, code))) throw new Error('Kode tidak cocok. Pastikan jam di HP sudah benar lalu coba lagi.');
+    DB.tx(() => { const u = DB.get('users', userId); u.totpSecret = secret; DB.log('Aktifkan 2FA', 'Keamanan', u.username, 'Verifikasi dua langkah diaktifkan'); });
+  }
+  function disable2FA(userId) { DB.tx(() => { const u = DB.get('users', userId); delete u.totpSecret; DB.log('Nonaktifkan 2FA', 'Keamanan', u.username, 'Verifikasi dua langkah dinonaktifkan'); }); }
+
   function restore() {
     try {
       const s = JSON.parse(sessionStorage.getItem(SESSION) || 'null');
@@ -68,5 +121,5 @@ const Auth = (() => {
     DB.tx(() => { u.passHash = h; u.pwChangedAt = U.nowISO(); DB.log('Ubah kata sandi', 'Pengguna', u.username, ''); });
   }
 
-  return { login, logout, restore, user, role, can, need, hash, changePassword };
+  return { login, verify2FA, logout, restore, user, role, can, need, hash, compare, changePassword, newRecoveryCode, recover, enable2FA, disable2FA };
 })();

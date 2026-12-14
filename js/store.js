@@ -146,6 +146,23 @@ const Store = (() => {
     } catch { return []; }
   }
 
-  return { supported, pick, useSaved, savedHandle, forget, exists, read, bind, schedule, flush, busy, checkExternal, heartbeat, otherSession, backup, listBackups,
+  // ---- Lampiran sebagai berkas terpisah di subfolder lampiran/ ----
+  const ATT_DIR = 'lampiran';
+  async function saveAttachment(blob, origName) {
+    const adir = await dir.getDirectoryHandle(ATT_DIR, { create: true });
+    const ext = (String(origName).match(/\.[a-z0-9]{1,6}$/i) || [''])[0].toLowerCase();
+    const name = `${new Date().toISOString().slice(0, 10)}-${(crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36)).slice(0, 8)}${ext}`;
+    const fh = await adir.getFileHandle(name, { create: true });
+    const w = await fh.createWritable(); await w.write(blob); await w.close();
+    return `${ATT_DIR}/${name}`;
+  }
+  async function readAttachment(path) {
+    const name = String(path).replace(/^lampiran\//, '');
+    if (!/^[\w.-]+$/.test(name)) throw new Error('Nama lampiran tidak valid');
+    const adir = await dir.getDirectoryHandle(ATT_DIR);
+    return (await adir.getFileHandle(name)).getFile();
+  }
+
+  return { saveAttachment, readAttachment, ATT_DIR, supported, pick, useSaved, savedHandle, forget, exists, read, bind, schedule, flush, busy, checkExternal, heartbeat, otherSession, backup, listBackups,
     onStatus: (f) => listeners.push(f), get status() { return status; }, get folderName() { return dir ? dir.name : ''; }, get connected() { return !!dir; }, FILE, BACKUP_DIR };
 })();

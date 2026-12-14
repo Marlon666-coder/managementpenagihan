@@ -12,13 +12,22 @@ Aplikasi web pengelolaan **faktur, pembayaran, dan piutang pelanggan** CV. METHA
 1. Buka aplikasi di **Google Chrome** atau **Microsoft Edge** (laptop/PC).
 2. Klik **Pilih folder database** → buat/pilih folder kosong, misalnya `D:\METHA-Database`, lalu izinkan akses.
 3. Isi nama perusahaan dan buat **akun administrator** Anda sendiri.
-4. Ikuti *Langkah awal* di dasbor: identitas perusahaan, rekening bank, barang & jasa, pelanggan, saldo awal piutang, akun pengguna lain.
+4. **Simpan kode pemulihan** yang muncul (cetak/unduh). Hanya kode ini yang bisa membuka akun administrator jika kata sandi lupa (*Lupa kata sandi administrator?* di halaman masuk).
+5. Ikuti *Langkah awal* di dasbor. Data banyak bisa dimasukkan sekaligus lewat **Impor Excel** (unduh template → isi → unggah → periksa pratinjau → impor).
+
+**Fitur keamanan tambahan**
+- **Verifikasi dua langkah (2FA)** opsional per pengguna dengan Google/Microsoft Authenticator (menu *Profil*).
+- **Riwayat aktivitas berantai hash SHA-256** — tombol *Periksa keutuhan riwayat & data* mendeteksi jika file database diedit di luar aplikasi.
+- **Kode QR dokumen** ditandatangani kunci rahasia perusahaan; dipindai di komputer kantor → "Dokumen asli"/"tidak valid".
+- **Notifikasi desktop** pengingat jatuh tempo selama aplikasi terbuka.
+- Aplikasi bisa **dipasang seperti program** (ikon ⊕ "Instal" di address bar Chrome/Edge).
 
 Isi folder database:
 ```
 METHA-Database/
 ├── metha-database.json   ← seluruh data (pelanggan, faktur, pembayaran, dst.)
 ├── sesi-aktif.json       ← penanda komputer yang sedang membuka database
+├── lampiran/             ← bukti transfer, SPK, BAST, dll. (berkas terpisah)
 └── cadangan/             ← cadangan otomatis harian (14 hari terakhir)
 ```
 - Setiap kali aplikasi dibuka, browser meminta izin ulang ke folder (klik **Izinkan akses folder database**).
@@ -82,11 +91,12 @@ python -m http.server 8000   # lalu buka http://localhost:8000
 | 13 | Umur Piutang | Belum jatuh tempo, 1–30, 31–60, 61–90, >90 hari dengan indikatornya |
 | 14 | Surat Penagihan | SP I/II/III otomatis berisi daftar tunggakan, PDF, kirim WA/email |
 | 15 | Pengeluaran | Biaya operasional per kategori, bukti, pembatalan |
-| 16 | Laporan | 20 laporan, filter periode/pelanggan/kategori usaha/status, ekspor **PDF & Excel** |
+| 16 | Laporan | 21 laporan (termasuk laba rugi sederhana), filter periode/pelanggan/kategori usaha/status, ekspor **PDF & Excel** |
 | 17 | Notifikasi | H-7, H-3, hari H, H+1, H+7, kontrak H-30, penagihan berkala, pembayaran diterima; tombol kirim WhatsApp & email |
 | 18 | Manajemen Pengguna | Akun & matriks hak akses yang bisa diubah (bawaan sesuai spesifikasi), peran baru |
 | 19 | Riwayat Aktivitas | Jejak audit semua aktivitas & perubahan transaksi (nilai lama → baru) |
 | 20 | Pengaturan | Identitas perusahaan, logo, tanda tangan, stempel, beberapa rekening bank, pajak, format nomor dokumen & pengulangannya, warna dokumen, tema terang/gelap, keluar otomatis |
+| + | Impor Excel | Template & impor pelanggan, barang/jasa, saldo awal dengan validasi dan pratinjau |
 | 21 | Cadangan Database | Unduh cadangan (checksum SHA-256), **uji pemulihan**, pulihkan, cadangan otomatis harian (5 terakhir) |
 
 **Penomoran otomatis**: `INV/METHA/2026/12/00001`, `KWT/…`, `SPH/…`, `SP/…`, `BYR/…`, `KTR/…`. Nomor yang pernah terbit tidak pernah dipakai ulang, walaupun dokumennya dibatalkan. Format dan periode pengulangan diatur administrator.
@@ -118,9 +128,16 @@ python -m http.server 8000   # lalu buka http://localhost:8000
 - **Pemakaian bersamaan**: database berupa satu file, jadi gunakan **bergantian**. Aplikasi memberi peringatan jika database sedang dibuka di komputer lain dan mencegah data saling timpa.
 - **Keamanan**: login, kata sandi bcrypt, dan hak akses berjalan di aplikasi, bukan di server. Siapa pun yang bisa membuka folder database (mis. akses ke komputer/Google Drive) bisa membaca file JSON-nya — **batasi akses ke folder tersebut**.
 - **Fitur yang memerlukan server**: validasi di server, perlindungan SQL injection/CSRF, autentikasi dua faktor, dan pengiriman WhatsApp/email otomatis. WhatsApp & email dikirim dengan satu klik (pesan sudah disiapkan).
-- **Lampiran** maksimal 2 MB per berkas dan tersimpan di dalam file database.
+- **Lampiran** maksimal 2 MB per berkas, disimpan di subfolder `lampiran/` dan ikut di dalam *Unduh cadangan*.
+- **Otomatisasi** (faktur berkala, pengingat) berjalan saat aplikasi dibuka, bukan saat komputer mati.
+- **Kode QR** hanya bisa dipastikan keasliannya di perangkat yang terhubung ke database; di HP pelanggan hanya menampilkan data dokumen.
 
 Untuk banyak pengguna sekaligus dari HP dan komputer, langkah berikutnya adalah backend (Supabase atau Laravel + PostgreSQL/MySQL sesuai rekomendasi spesifikasi bagian 19).
+
+---
+
+## Domain sendiri (opsional)
+Jika punya domain (mis. `penagihan.metha.co.id`): buat record DNS **CNAME** ke `marlon666-coder.github.io`, lalu isi domain di **Settings → Pages → Custom domain** dan centang *Enforce HTTPS*.
 
 ---
 
@@ -130,6 +147,7 @@ index.html               Halaman utama aplikasi
 css/app.css              Tampilan (navy, putih, emas; terang/gelap; responsif)
 css/doc-fonts.css        Huruf untuk dokumen PDF
 js/util.js               Format rupiah, terbilang, tanggal WITA, komponen modal
+js/crypto.js             SHA-256, TOTP (2FA), kode pemulihan
 js/store.js              Baca/tulis database di folder komputer + cadangan harian
 js/db.js                 Penyimpanan, transaksi, nomor dokumen, riwayat aktivitas, cadangan
 js/calc.js               Mesin perhitungan: total faktur, piutang, umur piutang, rekening koran

@@ -60,6 +60,7 @@ const DB = (() => {
     idleMinutes: 15, maxLoginAttempts: 5,
     invoiceNote: 'Pembayaran dianggap sah apabila dana telah diterima pada rekening perusahaan. Mohon cantumkan nomor faktur pada berita transfer.',
     autoBackup: true,
+    verifySecret: Crypto.randomSecret(),
   });
 
   let state = null;
@@ -85,6 +86,7 @@ const DB = (() => {
     state.settings.numbering = Object.assign(defaultNumbering(), state.settings.numbering || {});
     state.roles = state.roles || defaultRoles();
     Object.values(state.roles).forEach(r => PERMS.forEach(([k]) => { if (r.perms[k] === undefined) r.perms[k] = false; }));
+    if (!state.settings.verifySecret) state.settings.verifySecret = Crypto.randomSecret();
     state.sequences = state.sequences || {}; state.counters = state.counters || {}; state.notifReads = state.notifReads || {};
   }
   // Mode penyimpanan: 'folder' (database di folder komputer) atau 'demo' (data contoh di browser)
@@ -194,8 +196,38 @@ const DB = (() => {
   // ---------- Riwayat aktivitas ----------
   function log(action, entity, ref, detail = '', changes = null) {
     const u = (typeof Auth !== 'undefined' && Auth.user()) || { username: 'sistem', name: 'Sistem' };
-    state.auditLogs.unshift({ id: U.uid(), at: U.nowISO(), user: u.username, userName: u.name, action, entity, ref: ref || '', detail, changes });
+    const entry = { id: U.uid(), at: U.nowISO(), user: u.username, userName: u.name, action, entity, ref: ref || '', detail, changes };
+    // Rantai hash: setiap catatan mengunci catatan sebelumnya → pengeditan/penghapusan di file akan terdeteksi
+    entry.prev = (state.auditLogs[0] && state.auditLogs[0].h) || '';
+    entry.h = Crypto.sha256(entry.prev + '|' + logContent(entry));
+    state.auditLogs.unshift(entry);
     if (state.auditLogs.length > 5000) state.auditLogs.length = 5000;
+  }
+  const logContent = (l) => JSON.stringify([l.id, l.at, l.user, l.userName, l.action, l.entity, l.ref, l.detail, l.changes ?? null]);
+  function verifyAudit() {
+    const L = state.auditLogs, bad = []; let checked = 0;
+    for (let i = L.length - 1; i >= 0; i--) {
+      const l = L[i]; if (!l.h) continue; checked++;
+      if (Crypto.sha256(l.prev + '|' + logContent(l)) !== l.h) bad.push({ l, why: 'Isi catatan telah diubah' });
+      const older = L[i + 1];
+      if (older && older.h && l.prev !== older.h) bad.push({ l, why: 'Ada catatan sebelumnya yang dihapus/diubah urutannya' });
+    }
+    return { checked, legacy: L.filter(l => !l.h).length, bad };
+  }
+  // Pemeriksaan keutuhan data transaksi
+  function integrityCheck() {
+    const out = [], st = state;
+    const nos = {}; ['invoices', 'payments', 'receipts'].forEach(c => st[c].forEach(x => { if (!x.no) return; if (nos[x.no]) out.push(`Nomor dokumen ganda: ${x.no}`); nos[x.no] = 1; }));
+    st.invoices.filter(i => i.status !== 'draf').forEach(i => {
+      const t = Calc.totals(i).total;
+      if (t !== i.total) out.push(`Faktur ${i.no}: total tersimpan ${U.rp(i.total)} tidak sama dengan hasil hitung ulang ${U.rp(t)}`);
+      if (!st.customers.some(c => c.id === i.customerId)) out.push(`Faktur ${i.no}: pelanggan tidak ditemukan`);
+      if (i.status === 'terbit') { const r = Calc.recInv(i); if (r.paid + r.cn > r.total) out.push(`Faktur ${i.no}: pembayaran (${U.rp(r.paid + r.cn)}) melebihi nilai faktur`); }
+    });
+    st.payments.forEach(p => { if (p.status !== 'batal' && Calc.unallocated(p) < 0) out.push(`Pembayaran ${p.no}: alokasi melebihi nominal`); if (!st.receipts.some(k => k.paymentId === p.id)) out.push(`Pembayaran ${p.no}: kwitansi tidak ditemukan`); });
+    st.allocations.forEach(a => { if (!st.payments.some(p => p.id === a.paymentId)) out.push(`Alokasi ${a.id}: pembayaran tidak ditemukan`); if (a.amount <= 0) out.push(`Alokasi ${a.id}: nominal tidak valid`); });
+    st.customers.forEach(c => { if (Calc.customerCredit(c.id) < 0) out.push(`Pelanggan ${c.name}: saldo kredit negatif`); });
+    return out;
   }
   function diff(before, after, fields) {
     const out = [];
@@ -208,11 +240,22 @@ const DB = (() => {
   }
 
   // ---------- Cadangan ----------
-  async function exportData() {
+  // Kumpulkan semua referensi lampiran berkas
+  function attachmentRefs(data) {
+    const refs = [];
+    ['invoices', 'payments', 'openingBalances', 'expenses', 'contracts'].forEach(c => (data[c] || []).forEach(x => ['attachment', 'proof'].forEach(k => { if (x[k] && x[k].file) refs.push(x[k].file); })));
+    return refs;
+  }
+  async function exportData(withFiles = true) {
     const payload = JSON.parse(JSON.stringify(state));
     const body = JSON.stringify(payload);
     const checksum = await U.sha256(body);
-    return JSON.stringify({ app: 'METHA-PENAGIHAN', format: 1, exportedAt: U.nowISO(), checksum, data: payload });
+    const out = { app: 'METHA-PENAGIHAN', format: 1, exportedAt: U.nowISO(), checksum, data: payload };
+    if (withFiles && mode === 'folder') {
+      out.files = {};
+      for (const p of attachmentRefs(payload)) { try { out.files[p] = await U.readDataURL(await Store.readAttachment(p)); } catch { /* berkas hilang */ } }
+    }
+    return JSON.stringify(out);
   }
   async function verifyBackup(text) {
     const res = { ok: false, errors: [], counts: {} };
@@ -236,10 +279,20 @@ const DB = (() => {
     res.ok = res.errors.length === 0; res.exportedAt = obj.exportedAt; res.obj = obj;
     return res;
   }
-  function restore(obj) { state = obj.data; migrate(); save(); }
+  async function restore(obj) {
+    state = obj.data; migrate();
+    if (obj.files && mode === 'folder') {
+      for (const [p, dataURL] of Object.entries(obj.files)) {
+        try { const blob = await (await fetch(dataURL)).blob(); const np = await Store.saveAttachment(blob, p); ['invoices', 'payments', 'openingBalances', 'expenses', 'contracts'].forEach(c => state[c].forEach(x => ['attachment', 'proof'].forEach(k => { if (x[k] && x[k].file === p) x[k].file = np; }))); } catch (e) { console.warn('Lampiran gagal dipulihkan', p, e); }
+      }
+    } else if (obj.files) {
+      ['invoices', 'payments', 'openingBalances', 'expenses', 'contracts'].forEach(c => state[c].forEach(x => ['attachment', 'proof'].forEach(k => { if (x[k] && x[k].file && obj.files[x[k].file]) { x[k].data = obj.files[x[k].file]; delete x[k].file; } })));
+    }
+    save();
+  }
   function autoBackup(force) {
     if (!state.settings.autoBackup && !force) return;
-    if (mode === 'folder') { exportData().then(t => Store.backup(t, force ? U.today() + '-manual-' + Date.now().toString(36) : U.today())).catch(e => console.warn('Cadangan gagal', e)); return; }
+    if (mode === 'folder') { exportData(false).then(t => Store.backup(t, force ? U.today() + '-manual-' + Date.now().toString(36) : U.today())).catch(e => console.warn('Cadangan gagal', e)); return; }
     let list = [];
     try { list = JSON.parse(localStorage.getItem(AUTO_KEY) || '[]'); } catch { list = []; }
     const t = U.today();
@@ -258,7 +311,7 @@ const DB = (() => {
   const storageUsage = () => { if (mode === 'folder') return JSON.stringify(state).length; const s = (localStorage.getItem(KEY) || '').length + (localStorage.getItem(AUTO_KEY) || '').length; return s * 2; };
 
   return {
-    init, connect, createInFolder, startDemo, leave, pollExternal, get mode() { return mode; },
+    verifyAudit, integrityCheck, init, connect, createInFolder, startDemo, leave, pollExternal, get mode() { return mode; },
     save, tx, get, all, log, diff, nextNo, previewNo, nextCode, PERMS, DOC_TYPES, defaultRoles, exportData, verifyBackup, restore, autoBackup, autoBackups, reset, wipe, storageUsage,
     get s() { return state; }, COLLECTIONS,
   };

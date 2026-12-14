@@ -13,8 +13,9 @@ const Docs = (() => {
 
   // Hash verifikasi sederhana (FNV-1a) untuk kode QR
   function vhash(str) { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36).toUpperCase(); }
-  const verifyCode = (no, total, date) => vhash(`${no}|${total}|${date}|METHA`);
-  const verifyURL = (no, total, date) => `${location.href.split('#')[0]}#/verifikasi?no=${encodeURIComponent(no)}&t=${total}&d=${date}&h=${verifyCode(no, total, date)}`;
+  // Kode verifikasi = SHA-256 dengan kunci rahasia perusahaan (tersimpan di database) → tidak bisa dipalsukan tanpa database
+  const verifyCode = (no, total, date, cust = '') => { const sec = DB.s && DB.s.settings.verifySecret; return sec ? Crypto.sha256(`${sec}|${no}|${total}|${date}|${cust}`).slice(0, 10).toUpperCase() : vhash(`${no}|${total}|${date}|METHA`); };
+  const verifyURL = (no, total, date, cust = '') => `${location.href.split('#')[0]}#/verifikasi?no=${encodeURIComponent(no)}&t=${total}&d=${date}&c=${encodeURIComponent(cust)}&h=${verifyCode(no, total, date, cust)}`;
   function qrSVG(text, cell = 2) {
     if (typeof qrcode === 'undefined') return '';
     const q = qrcode(0, 'M'); q.addData(text); q.make();
@@ -130,7 +131,7 @@ const Docs = (() => {
       return `<tr><td class="c">${i + 1}</td><td><b>${e(it.desc)}</b></td><td class="c">${U.fmtN(it.qty)}</td><td>${e(it.unit)}</td><td class="r">${U.rp(it.price)}</td><td class="r">${l.disc ? U.rp(l.disc) + (it.discType === '%' ? `<br><span class="muted small">(${it.disc}%)</span>` : '') : '-'}</td><td class="r"><b>${U.rp(l.net)}</b></td></tr>`;
     }).join('');
     const wm = st === 'draf' ? '<div class="wm">DRAF</div>' : st === 'batal' ? '<div class="wm batal">DIBATALKAN</div>' : st === 'lunas' ? '<div class="wm lunas">LUNAS</div>' : '';
-    const qr = inv.no ? `<div class="qr">${qrSVG(verifyURL(inv.no, t.total, inv.date))}<div><b>Kode verifikasi: ${verifyCode(inv.no, t.total, inv.date)}</b><br>Pindai kode QR untuk memeriksa keaslian faktur ini.</div></div>` : '';
+    const qr = inv.no ? `<div class="qr">${qrSVG(verifyURL(inv.no, t.total, inv.date, c.name || ''))}<div><b>Kode verifikasi: ${verifyCode(inv.no, t.total, inv.date, c.name || '')}</b><br>Pindai kode QR untuk memeriksa keaslian faktur ini.</div></div>` : '';
     const tax = DB.s.settings.taxes.find(x => x.id === inv.taxId);
     return `${wm}${kop('FAKTUR PENAGIHAN', no)}
       <div class="sec two">
@@ -206,7 +207,7 @@ const Docs = (() => {
       </div>
       ${signBlock(p.date, null, `<div style="background:${DB.s.settings.docColor.primary};color:#fff;padding:12px 22px;border-radius:10px;font-size:20px;font-weight:800;display:inline-block;border-left:6px solid ${DB.s.settings.docColor.accent}">${U.rp(p.amount)}</div>
         <div class="muted small" style="margin-top:6px">Diterima oleh: ${e(p.receivedBy || '-')}</div>
-        ${k ? `<div class="qr" style="margin-top:10px">${qrSVG(verifyURL(k.no, p.amount, p.date))}<div>Kode verifikasi: <b>${verifyCode(k.no, p.amount, p.date)}</b></div></div>` : ''}`)}
+        ${k ? `<div class="qr" style="margin-top:10px">${qrSVG(verifyURL(k.no, p.amount, p.date, c.name || ''))}<div>Kode verifikasi: <b>${verifyCode(k.no, p.amount, p.date, c.name || '')}</b></div></div>` : ''}`)}
       ${footer('Kwitansi ini sah sebagai bukti penerimaan pembayaran. Dicetak ' + U.nowWita() + ' WITA.')}`;
   }
 
@@ -258,7 +259,7 @@ const Docs = (() => {
   // ---------- Laporan generik ----------
   function reportHTML(r) {
     const head = r.columns.map(c => `<th class="${c.num ? 'r' : ''}">${e(c.label)}</th>`).join('');
-    const cell = (c, row) => { const v = row[c.key]; return `<td class="${c.num ? 'r' : ''}">${c.money ? U.rpS(v) : c.date ? U.d(v) : e(v ?? '')}</td>`; };
+    const cell = (c, row) => { const v = row[c.key]; return `<td class="${c.num ? 'r' : ''}">${c.money ? (v === '' || v == null ? '' : U.rpS(v)) : c.date ? U.d(v) : e(v ?? '')}</td>`; };
     const body = r.rows.map(row => `<tr>${r.columns.map(c => cell(c, row)).join('')}</tr>`).join('') || `<tr><td colspan="${r.columns.length}" style="text-align:center;padding:20px" class="muted">Tidak ada data</td></tr>`;
     const foot = r.totals ? `<tfoot><tr>${r.columns.map((c, i) => `<td class="${c.num ? 'r' : ''}">${i === 0 ? 'TOTAL' : r.totals[c.key] !== undefined ? (c.money ? U.rpS(r.totals[c.key]) : U.fmtN(r.totals[c.key])) : ''}</td>`).join('')}</tr></tfoot>` : '';
     return `${kop('')}<div class="rhead"><div><h2>${e(r.title)}</h2><div class="muted">${e(r.subtitle || '')}</div></div><div class="muted small r">Dicetak: ${U.nowWita()} WITA<br>Oleh: ${e(Auth.user()?.name || '-')}</div></div>

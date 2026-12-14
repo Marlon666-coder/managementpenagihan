@@ -31,7 +31,7 @@ const icon = (n, size = 18) => `<svg class="ic" width="${size}" height="${size}"
 
 const MENU = [
   ['Utama', [['dasbor', 'Dasbor', 'dash', 'dashboard.view'], ['notifikasi', 'Notifikasi', 'bell']]],
-  ['Data Master', [['pelanggan', 'Data Pelanggan', 'users'], ['barang', 'Data Barang', 'box'], ['jasa', 'Data Jasa', 'tool'], ['kontrak', 'Data Kontrak', 'file']]],
+  ['Data Master', [['pelanggan', 'Data Pelanggan', 'users'], ['barang', 'Data Barang', 'box'], ['jasa', 'Data Jasa', 'tool'], ['kontrak', 'Data Kontrak', 'file'], ['impor', 'Impor Excel', 'out', 'customer.add']]],
   ['Penagihan', [['penawaran', 'Penawaran Harga', 'doc'], ['faktur', 'Faktur Penagihan', 'inv'], ['berkala', 'Penagihan Berkala', 'repeat'], ['pembayaran', 'Pembayaran', 'pay'], ['kwitansi', 'Kwitansi', 'rcpt']]],
   ['Piutang', [['piutang', 'Piutang Pelanggan', 'debt'], ['saldo-awal', 'Saldo Awal Piutang', 'open'], ['umur-piutang', 'Umur Piutang', 'clock'], ['surat-penagihan', 'Surat Penagihan', 'mail']]],
   ['Keuangan', [['pengeluaran', 'Pengeluaran', 'out', 'expense.record'], ['laporan', 'Laporan', 'chart', 'report.view']]],
@@ -162,7 +162,18 @@ const UI = (() => {
   const kpi = (label, val, sub = '', cls = '') => `<div class="card kpi ${cls}"><div class="lbl">${label}</div><div class="val">${val}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
   const ask = (msg) => U.prompt(msg, 'Alasan', 'Tuliskan alasan…');
 
-  return { head, deny, dataTable, custOptions, bankOptions, taxOptions, itemsEditor, pill, kpi, ask };
+  function showRecovery(code, msg) {
+    const co = DB.s ? DB.s.settings.company.name : 'CV. METHA';
+    const text = `KODE PEMULIHAN ADMINISTRATOR\n${co} — Sistem Manajemen Penagihan\n\n${code}\n\nDibuat: ${U.nowWita()} WITA\nSimpan di tempat aman (dicetak / brankas). Kode ini dapat mengatur ulang kata sandi administrator.`;
+    U.modal({ title: 'Kode pemulihan administrator', size: 'sm', sticky: true,
+      body: `<p style="margin-top:0">${msg}</p><div style="font-family:ui-monospace,Consolas,monospace;font-size:20px;font-weight:700;text-align:center;padding:16px;border:2px dashed var(--gold);border-radius:10px;letter-spacing:1px;background:var(--gold-soft)">${U.esc(code)}</div>
+        <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" id="rc-dl">⬇️ Unduh (.txt)</button><button class="btn" type="button" id="rc-copy">Salin</button></div>
+        <label class="check" style="margin-top:14px"><input type="checkbox" id="rc-ok"> Saya sudah menyimpan kode ini di tempat aman</label>`,
+      onOpen: (m) => { U.$('#rc-dl', m).onclick = () => U.download('kode-pemulihan-metha.txt', text, 'text/plain'); U.$('#rc-copy', m).onclick = () => navigator.clipboard.writeText(code).then(() => U.toast('Disalin', 'ok')); },
+      buttons: [{ label: 'Selesai', cls: 'primary', onClick: (m) => { if (!U.$('#rc-ok', m).checked) { U.toast('Centang konfirmasi bahwa kode sudah disimpan', 'err'); return false; } } }] });
+  }
+
+  return { showRecovery, head, deny, dataTable, custOptions, bankOptions, taxOptions, itemsEditor, pill, kpi, ask };
 })();
 
 /* ---------- Aplikasi ---------- */
@@ -238,17 +249,45 @@ const App = (() => {
         <h2>Masuk</h2><p class="muted" style="margin-top:0">Gunakan akun yang diberikan administrator.</p>
         <div class="field" style="margin-top:18px"><label for="lu">Nama pengguna</label><input class="input" id="lu" name="username" autocomplete="username" required></div>
         <div class="field" style="margin-top:12px"><label for="lp">Kata sandi</label><input class="input" id="lp" name="password" type="password" autocomplete="current-password" required></div>
+        <div class="field hidden" id="otp-box" style="margin-top:12px"><label for="lo">Kode verifikasi dua langkah</label><input class="input" id="lo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 digit dari aplikasi Authenticator" style="letter-spacing:4px;font-size:18px;text-align:center"></div>
         <div class="alert danger hidden" id="login-err" style="margin-top:12px"></div>
         <button class="btn primary" style="width:100%;margin-top:16px;padding:11px" type="submit">Masuk</button>
+        ${DB.mode === 'folder' ? '<div style="text-align:right;margin-top:8px"><a href="#" id="forgot" class="small">Lupa kata sandi administrator?</a></div>' : ''}
         ${DB.mode === 'demo' ? `<div class="demo-box"><b>Akun demo</b> (segera ganti kata sandinya):<br><code>admin</code> / <code>admin123</code> · <code>direktur</code> / <code>direktur123</code><br><code>keuangan</code> / <code>keuangan123</code> · <code>operator</code> / <code>operator123</code><br><a href="#" id="to-folder">Mulai pakai sungguhan (database di folder) →</a></div>` : `<div class="demo-box">Database: folder <b>${U.esc(Store.folderName)}</b></div>`}
       </form></section></div>`;
+    let otpStep = false;
+    const done = async () => {
+      if (DB.mode === 'folder') { const o = await Store.otherSession(); if (o) U.toast(`Perhatian: database juga sedang dibuka oleh ${o.user} di komputer/jendela lain. Hindari mengubah data bersamaan.`, 'err'); Store.heartbeat(Auth.user().name); }
+      Notif.ask();
+      const n = Svc.runAllRecurring(); if (n) U.toast(`${n} faktur berkala dibuat otomatis`, 'ok'); go(Auth.can('dashboard.view') ? '#/dasbor' : '#/faktur');
+    };
     U.$('#login-form').onsubmit = async (ev) => {
       ev.preventDefault();
       const btn = U.$('#login-form button[type=submit]'); btn.disabled = true; btn.textContent = 'Memeriksa…';
-      try { await Auth.login(U.$('#lu').value, U.$('#lp').value);
-        if (DB.mode === 'folder') { const o = await Store.otherSession(); if (o) U.toast(`Perhatian: database juga sedang dibuka oleh ${o.user} di komputer/jendela lain. Hindari mengubah data bersamaan.`, 'err'); Store.heartbeat(Auth.user().name); }
-        const n = Svc.runAllRecurring(); if (n) U.toast(`${n} faktur berkala dibuat otomatis`, 'ok'); go(Auth.can('dashboard.view') ? '#/dasbor' : '#/faktur'); }
-      catch (err) { const a = U.$('#login-err'); a.textContent = err.message; a.classList.remove('hidden'); btn.disabled = false; btn.textContent = 'Masuk'; }
+      const err = U.$('#login-err');
+      try {
+        if (otpStep) await Auth.verify2FA(U.$('#lo').value);
+        else await Auth.login(U.$('#lu').value, U.$('#lp').value);
+        await done();
+      } catch (e) {
+        if (e.need2fa) { otpStep = true; U.$('#otp-box').classList.remove('hidden'); U.$('#lu').readOnly = true; U.$('#lp').readOnly = true; err.classList.add('hidden'); btn.disabled = false; btn.textContent = 'Verifikasi & masuk'; U.$('#lo').focus(); return; }
+        err.textContent = e.message; err.classList.remove('hidden'); btn.disabled = false; btn.textContent = otpStep ? 'Verifikasi & masuk' : 'Masuk';
+      }
+    };
+    const fg = U.$('#forgot'); if (fg) fg.onclick = (ev) => {
+      ev.preventDefault();
+      U.modal({ title: 'Pulihkan akun administrator', size: 'sm',
+        body: `<p class="muted" style="margin-top:0">Masukkan <b>kode pemulihan</b> yang dicetak/disimpan saat database dibuat. Kata sandi administrator akan diatur ulang dan verifikasi dua langkahnya dimatikan.</p>
+          <form class="form-grid" style="grid-template-columns:1fr"><div class="field"><label>Kode pemulihan</label><input class="input" name="code" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" style="letter-spacing:1px"></div>
+          <div class="field"><label>Nama pengguna administrator</label><input class="input" name="username"></div>
+          <div class="field"><label>Kata sandi baru</label><input class="input" type="password" name="pw" autocomplete="new-password"></div>
+          <div class="field"><label>Ulangi kata sandi baru</label><input class="input" type="password" name="pw2" autocomplete="new-password"></div></form>`,
+        buttons: [{ label: 'Batal' }, { label: 'Pulihkan', cls: 'primary', onClick: async (m) => {
+          const d = U.formData(U.$('form', m));
+          if (d.pw !== d.pw2) throw new Error('Konfirmasi kata sandi tidak sama');
+          const code = await Auth.recover(d.code, d.username, d.pw);
+          setTimeout(() => UI.showRecovery(code, 'Kata sandi berhasil diatur ulang. Kode pemulihan lama tidak berlaku lagi — simpan kode baru ini:'), 0);
+        } }] });
     };
     const tf = U.$('#to-folder'); if (tf) tf.onclick = async (ev) => { ev.preventDefault(); await DB.leave(); dbState = await DB.init(); render(); };
     U.$('#lu').focus();
@@ -325,8 +364,11 @@ const App = (() => {
         if (d.pw !== d.pw2) throw new Error('Konfirmasi kata sandi tidak sama');
         btn.disabled = true; btn.textContent = 'Membuat database…';
         const passHash = await Auth.hash(d.pw);
-        await DB.createInFolder({ companyName: d.companyName, code: (d.code || 'METHA').toUpperCase().replace(/[^A-Z0-9-]/g, ''), adminName: d.adminName, username: d.username, passHash });
+        const rcode = Crypto.recoveryCode();
+        const recoveryHash = await Auth.hash(Crypto.normCode(rcode));
+        await DB.createInFolder({ companyName: d.companyName, code: (d.code || 'METHA').toUpperCase().replace(/[^A-Z0-9-]/g, ''), adminName: d.adminName, username: d.username, passHash, recoveryHash });
         dbState = 'ready'; afterReady(); U.toast('Database dibuat. Silakan masuk.', 'ok');
+        UI.showRecovery(rcode, 'Database berhasil dibuat. Simpan <b>kode pemulihan</b> berikut — hanya kode ini yang dapat membuka kembali akun administrator jika kata sandi lupa. Kode tidak akan ditampilkan lagi.');
       } catch (e) { fail(e); btn.disabled = false; btn.textContent = 'Buat database'; }
     };
   }
