@@ -104,7 +104,8 @@ const DB = (() => {
 
   // Hasil: 'ready' | 'setup' (belum memilih) | 'permission' (perlu izin ulang) | 'new' (folder kosong) | 'unsupported'
   async function init() {
-    if (!mode && typeof Cloud !== 'undefined' && Cloud.config() && Cloud.config().fixed) { mode = 'cloud'; localStorage.setItem(MODE_KEY, 'cloud'); }
+    // Server online yang dipasang di config.js selalu diutamakan (kecuali pengguna sengaja memilih mode lokal)
+    if (mode !== 'cloud' && localStorage.getItem('metha_force_local') !== '1' && typeof Cloud !== 'undefined' && Cloud.config() && Cloud.config().fixed) { mode = 'cloud'; localStorage.setItem(MODE_KEY, 'cloud'); }
     if (mode === 'cloud') return Cloud.configured() ? 'cloud' : 'setup';
     if (mode === 'demo') { if (!load()) { state = empty(); Seed.build(); save(); } autoBackup(); return 'ready'; }
     if (mode === 'folder') {
