@@ -155,6 +155,12 @@
           const after = Calc.customerSummary(c.id).saldo + Calc.totals(d).total;
           if (after > c.creditLimit && !(await U.confirm(`Total kewajiban pelanggan (${U.rp(after)}) akan melebihi batas kredit ${U.rp(c.creditLimit)}. Tetap terbitkan?`, 'Batas kredit terlampaui', 'Tetap terbitkan', 'danger'))) return;
         }
+        const why = issue ? Svc.issueReasons({ ...d, items: d.items }) : [];
+        if (why.length) {
+          if (!(await U.confirm(`Faktur ini perlu <b>persetujuan direktur</b> karena ${e(why.join(' dan '))}.<br><br>Faktur disimpan sebagai draf dan permintaan persetujuan dikirim ke direktur. Lanjutkan?`, 'Perlu persetujuan', 'Ajukan persetujuan'))) return;
+          const dr = Svc.saveInvoice(d, id, false); Svc.requestApproval('terbit', dr.id, '');
+          U.toast('Draf tersimpan dan diajukan ke direktur', 'ok'); App.go('#/faktur/' + dr.id); return;
+        }
         if (issue && !(await U.confirm('Faktur yang sudah diterbitkan tidak dapat diubah atau dihapus. Lanjutkan penerbitan?', 'Terbitkan faktur', 'Terbitkan'))) return;
         if (d.contractId) { const k = DB.get('contracts', d.contractId); if (k && !d.periodKey && inv.periodKey) d.periodKey = inv.periodKey; }
         const saved = Svc.saveInvoice(d, id, issue);
@@ -180,19 +186,25 @@
     const no = inv.no || inv.draftNo;
     const A = [];
     A.push(`<a class="btn" href="#/faktur">← Daftar</a>`, `<button class="btn" data-a="pdf">Cetak / PDF</button>`);
-    if (inv.status === 'draf') {
+    const pend = Svc.pendingFor(id);
+    if (inv.status === 'draf' && !pend) {
       if (Auth.can('invoice.draft')) A.push(`<a class="btn" href="#/faktur/edit/${id}">Ubah</a>`, `<button class="btn danger" data-a="del">Hapus draf</button>`);
-      if (Auth.can('invoice.issue')) A.push(`<button class="btn primary" data-a="issue">Terbitkan</button>`);
+      if (Auth.can('invoice.issue')) A.push(Svc.issueReasons(inv).length ? `<button class="btn primary" data-a="req">Ajukan persetujuan</button>` : `<button class="btn primary" data-a="issue">Terbitkan</button>`);
     }
     if (inv.status === 'terbit') {
       if (r.outstanding > 0 && Auth.can('payment.record')) A.push(`<a class="btn gold" href="#/pembayaran?baru=1&pelanggan=${inv.customerId}&faktur=${id}">Catat pembayaran</a>`);
       if (r.outstanding > 0 && Auth.can('trx.cancel')) A.push(`<button class="btn" data-a="cn">Nota koreksi</button>`);
-      if (Auth.can('trx.cancel')) A.push(`<button class="btn danger" data-a="cancel">Batalkan</button>`);
+      if (r.outstanding > 0 && c.email && DB.mode === 'cloud' && (DB.s.settings.email || {}).enabled && (Auth.can('invoice.issue') || Auth.can('payment.record'))) A.push(`<button class="btn" data-a="mail">Kirim email</button>`);
+      if (!pend) {
+        if (Svc.canRequestCancel('batal_faktur')) A.push(`<button class="btn danger" data-a="reqcancel">Ajukan pembatalan</button>`);
+        else if (Auth.can('trx.cancel')) A.push(`<button class="btn danger" data-a="cancel">Batalkan</button>`);
+      }
     }
     if (Auth.can('invoice.draft')) A.push(`<button class="btn" data-a="dup">Duplikat</button>`);
     el.innerHTML = `${UI.head(no, `${Calc.invoiceBadge(inv)} &nbsp; ${e(c.name)}`, A.join(''))}
       ${inv.status === 'batal' ? `<div class="alert danger">Faktur dibatalkan pada ${U.fmtDT(inv.cancelledAt)} oleh ${e(inv.cancelledBy)}. Alasan: ${e(inv.cancelReason)}. Nomor faktur ini tidak akan digunakan kembali.</div>` : ''}
-      ${inv.status === 'draf' ? `<div class="alert info">Faktur masih berupa draf. Nomor resmi akan dibuat otomatis saat diterbitkan.</div>` : ''}
+      ${Pages._approval.box(id)}
+      ${inv.status === 'draf' && !pend ? `<div class="alert info">Faktur masih berupa draf. Nomor resmi akan dibuat otomatis saat diterbitkan.</div>` : ''}
       <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:start">
         <div class="card"><div class="card-b">
           <div class="form-grid g3" style="margin-bottom:14px">${[['Pelanggan', `<a href="#/pelanggan/${c.id}">${e(c.name)}</a>`], ['Tanggal faktur', U.d(inv.date)], ['Jatuh tempo', `${U.d(inv.dueDate)}${r && r.outstanding > 0 && inv.dueDate < U.today() ? ` <span class="text-danger small">(lewat ${U.diffDays(U.today(), inv.dueDate)} hari)</span>` : ''}`],
@@ -218,6 +230,7 @@
             ${allocs.length ? allocs.map(a => { const p = DB.get('payments', a.paymentId); return `<div class="list-row"><div class="grow"><a class="t" href="#/pembayaran/${p.id}">${e(p.no)}</a><div class="s">${U.d(a.date)} · ${e(p.method)}${a.fromCredit ? ' · dari saldo kredit' : ''}</div></div><div class="num bold ${p.status === 'batal' ? 'muted' : 'text-ok'}" style="${p.status === 'batal' ? 'text-decoration:line-through' : ''}">${U.rp(a.amount)}</div></div>`; }).join('') : '<p class="muted">Belum ada pembayaran.</p>'}
             ${cns.map(x => `<div class="list-row"><div class="grow"><span class="t">${e(x.no)}</span><div class="s">Nota koreksi · ${U.d(x.date)} · ${e(x.reason)}</div></div><div class="num bold">${U.rp(x.amount)}</div></div>`).join('')}</div></div>
           <div class="card"><div class="card-h"><h3>Riwayat perubahan</h3></div><div class="card-b" style="padding-top:4px">
+            ${(DB.s.emailLog || []).filter(x => (x.targets || []).includes(id)).slice(0, 5).map(x => `<div class="list-row"><div class="grow"><span class="t">Email ${x.status === 'gagal' ? 'gagal' : x.status === 'terkirim' ? 'terkirim' : 'dikirim'}</span><div class="s">${U.fmtDT(x.at)} · ${e(x.to)}${x.by === 'sistem' ? ' · otomatis' : ''}</div></div></div>`).join('')}
             ${logs.map(l => `<div class="list-row"><div class="grow"><span class="t">${e(l.action)}</span><div class="s">${U.fmtDT(l.at)} · ${e(l.userName)}</div><div class="s">${e(l.detail)}</div></div></div>`).join('') || '<p class="muted">-</p>'}</div></div>
         </div></div>`;
     el.onclick = async (ev) => {
@@ -227,12 +240,16 @@
         if (a === 'pdf') Docs.invoice(inv);
         if (a === 'att') U.openAttachment(inv.attachment);
         if (a === 'issue' && await U.confirm('Faktur yang sudah diterbitkan tidak dapat diubah atau dihapus. Terbitkan sekarang?', 'Terbitkan faktur', 'Terbitkan')) { Auth.need('invoice.issue'); Svc.issueInvoice(id); U.toast('Faktur diterbitkan', 'ok'); App.render(); }
+        if (a === 'mail' && await U.confirm(`Kirim tagihan ${e(inv.no)} (sisa ${U.rp(r.outstanding)}) ke <b>${e(c.email)}</b>?`, 'Kirim email', 'Kirim')) { b.disabled = true; await Cloud.emailSend(c.id, [id], 'faktur'); U.toast('Email tagihan dikirim', 'ok'); App.render(); }
+        if (a === 'req') { const why = Svc.issueReasons(inv); if (await U.confirm(`Faktur ini perlu persetujuan direktur karena ${e(why.join(' dan '))}. Kirim permintaan sekarang?`, 'Ajukan persetujuan', 'Ajukan')) { Svc.requestApproval('terbit', id, ''); U.toast('Permintaan dikirim ke direktur', 'ok'); App.render(); } }
+        if (a === 'reqcancel') { const why = await UI.ask(`Alasan pembatalan faktur ${e(inv.no)} (akan dibaca direktur)`); if (why) { Svc.requestApproval('batal_faktur', id, why); U.toast('Permintaan pembatalan dikirim ke direktur', 'ok'); App.render(); } }
         if (a === 'del' && await U.confirm('Hapus draf faktur ini?', 'Hapus draf', 'Hapus', 'danger')) { Svc.deleteDraft(id); U.toast('Draf dihapus'); App.go('#/faktur'); }
         if (a === 'cancel') { Auth.need('trx.cancel'); const why = await UI.ask(`Alasan pembatalan faktur ${e(inv.no)}`); if (why) { Svc.cancelInvoice(id, why); U.toast('Faktur dibatalkan'); App.render(); } }
         if (a === 'dup') { const n = Svc.duplicateInvoice(id); U.toast('Draf baru dibuat dari faktur ini', 'ok'); App.go('#/faktur/edit/' + n.id); }
         if (a === 'cn') Pages._creditNoteForm('INV', id, () => App.render());
       } catch (err) { U.toast(err.message, 'err'); }
     };
+    Pages._approval.bind(el);
   }
 
   Pages.faktur = {

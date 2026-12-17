@@ -60,7 +60,10 @@ jobs:
           psql -h localhost -U postgres -q -c "create schema auth; create table auth.users(id uuid primary key); create table auth.mfa_factors(user_id uuid, status text);
             create function auth.uid() returns uuid language sql as 'select null::uuid';
             create function auth.jwt() returns jsonb language sql as \$\$select '{}'::jsonb\$\$;
-            create schema extensions;"
+            create schema extensions;
+            create schema vault; create table vault.secrets(id uuid, name text, secret text); create view vault.decrypted_secrets as select id, name, secret decrypted_secret from vault.secrets;
+            create schema net; create table net._http_response(id bigint, status_code int, content text, error_msg text);
+            create schema cron; create table cron.job(jobname text, active boolean);"
           pg_restore -h localhost -U postgres -d postgres --no-owner --no-privileges metha.dump 2> restore.log || true
           psql -h localhost -U postgres -Atc "select coll || '=' || count(*) from public.records group by coll order by coll" > jumlah-pulih.txt
           if diff jumlah-sumber.txt jumlah-pulih.txt; then echo "✅ Jumlah data hasil pemulihan sama dengan sumber"; else echo "::error::Jumlah data hasil pemulihan berbeda"; cat restore.log; exit 1; fi

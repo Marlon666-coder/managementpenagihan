@@ -72,6 +72,7 @@ const Svc = (() => {
       if (id) {
         inv = DB.get('invoices', id);
         if (inv.status !== 'draf') err('Faktur yang sudah diterbitkan tidak dapat diubah. Gunakan pembatalan atau nota koreksi.');
+        if (pendingFor(id)) err('Draf ini sedang menunggu persetujuan direktur. Tarik permintaannya terlebih dahulu untuk mengubah.');
         const before = { ...inv };
         Object.assign(inv, data, { updatedAt: U.nowISO(), updatedBy: me().username });
         DB.log('Ubah', 'Faktur (draf)', inv.draftNo, custName(inv.customerId), DB.diff(before, inv, ['customerId', 'date', 'dueDate', 'total', 'contractNo', 'period']));
@@ -86,6 +87,8 @@ const Svc = (() => {
   }
   function issueInner(inv) {
     if (inv.status !== 'draf') err('Hanya draf yang dapat diterbitkan');
+    const why = issueReasons(inv);
+    if (why.length) err(`Faktur ini memerlukan persetujuan direktur (${why.join('; ')}). Gunakan "Ajukan persetujuan".`);
     if (inv.recurringId || inv.contractId) {
       const dup = DB.s.invoices.find(x => x.id !== inv.id && x.status === 'terbit' && x.periodKey && x.periodKey === inv.periodKey &&
         ((inv.recurringId && x.recurringId === inv.recurringId) || (inv.contractId && x.contractId === inv.contractId)));
@@ -101,18 +104,24 @@ const Svc = (() => {
     return DB.tx(st => {
       const inv = DB.get('invoices', id);
       if (!inv || inv.status !== 'draf') err('Hanya draf yang belum diterbitkan yang dapat dihapus');
+      if (pendingFor(id)) err('Draf ini sedang menunggu persetujuan direktur');
       st.invoices = st.invoices.filter(x => x.id !== id);
       DB.log('Hapus', 'Faktur (draf)', inv.draftNo, custName(inv.customerId));
     });
   }
+  function cancelInvoiceCheck(inv) {
+    if (!inv || inv.status !== 'terbit') err('Hanya faktur terbit yang dapat dibatalkan');
+    if (Calc.paidOf('INV', inv.id) > 0) err('Faktur sudah menerima pembayaran. Batalkan/koreksi pembayaran terkait terlebih dahulu.');
+  }
+  function cancelInvoiceInner(id, reason) {
+    const inv = DB.get('invoices', id);
+    cancelInvoiceCheck(inv);
+    inv.status = 'batal'; inv.cancelReason = reason; inv.cancelledAt = U.nowISO(); inv.cancelledBy = me().username;
+    DB.log('Batalkan', 'Faktur', inv.no, `Alasan: ${reason}`);
+  }
   function cancelInvoice(id, reason) {
-    return DB.tx(() => {
-      const inv = DB.get('invoices', id);
-      if (inv.status !== 'terbit') err('Hanya faktur terbit yang dapat dibatalkan');
-      if (Calc.paidOf('INV', id) > 0) err('Faktur sudah menerima pembayaran. Batalkan/koreksi pembayaran terkait terlebih dahulu.');
-      inv.status = 'batal'; inv.cancelReason = reason; inv.cancelledAt = U.nowISO(); inv.cancelledBy = me().username;
-      DB.log('Batalkan', 'Faktur', inv.no, `Alasan: ${reason}`);
-    });
+    if (cancelNeedsApproval()) err('Pembatalan faktur memerlukan persetujuan direktur. Gunakan "Ajukan pembatalan".');
+    return DB.tx(() => cancelInvoiceInner(id, reason));
   }
   function duplicateInvoice(id) {
     const src = DB.get('invoices', id);
@@ -157,7 +166,11 @@ const Svc = (() => {
     });
   }
   function cancelPayment(id, reason) {
-    return DB.tx(st => {
+    if (cancelNeedsApproval()) err('Pembatalan pembayaran memerlukan persetujuan direktur. Gunakan "Ajukan pembatalan".');
+    return DB.tx(st => cancelPaymentInner(st, id, reason));
+  }
+  function cancelPaymentInner(st, id, reason) {
+    {
       const p = DB.get('payments', id);
       if (p.status === 'batal') err('Pembayaran sudah dibatalkan');
       p.status = 'batal'; p.cancelReason = reason; p.cancelledAt = U.nowISO(); p.cancelledBy = me().username;
@@ -165,8 +178,9 @@ const Svc = (() => {
       const refunded = U.sum(st.refunds.filter(r => r.customerId === p.customerId && r.status !== 'batal'), 'amount');
       if (U.sum(pays, Calc.unallocated) - refunded < 0) err('Kelebihan bayar dari pembayaran ini sudah dikembalikan ke pelanggan. Batalkan pengembalian dana terlebih dahulu.');
       const r = st.receipts.find(k => k.paymentId === id); if (r) r.status = 'batal';
+      const bl = (st.bankStatements || []).find(l => l.paymentId === id); if (bl) Object.assign(bl, { paymentId: '', status: 'belum', matchedBy: '', matchedAt: '' });
       DB.log('Koreksi', 'Pembayaran', p.no, `Dibatalkan. Alasan: ${reason}`);
-    });
+    }
   }
   // Gunakan saldo kredit (uang muka/kelebihan bayar) untuk melunasi faktur
   function applyCredit(customerId, allocs, date = U.today()) {
@@ -320,8 +334,12 @@ const Svc = (() => {
       const inv = saveInvoice({
         customerId: rec.customerId, date: p.issueDate, dueDate: U.addDays(p.issueDate, rec.dueDays ?? 14), contractId: rec.contractId || '', contractNo: c ? (c.spkNo || c.no) : '',
         period: p.label, periodKey: p.key, recurringId: rec.id, items: rec.items, taxId: rec.taxId, taxRate: tax.rate, notes: `Tagihan berkala ${rec.name} — periode ${p.label}`,
-      }, null, !!rec.autoIssue);
-      made.push(inv);
+      }, null, false);
+      if (rec.autoIssue) {
+        if (issueReasons(inv).length) { if (!pendingFor(inv.id)) requestApproval('terbit', inv.id, `Penagihan berkala otomatis ${rec.name}`); }
+        else issueInvoice(inv.id);
+      }
+      made.push(DB.get('invoices', inv.id));
     });
     if (made.length) DB.tx(() => { const r = DB.get('recurring', rec.id); r.lastRun = U.nowISO(); DB.log('Proses', 'Penagihan berkala', rec.name, `${made.length} faktur dibuat`); });
     return made;
@@ -387,7 +405,166 @@ const Svc = (() => {
     });
   }
 
+  // ---------- Persetujuan direktur ----------
+  const AP_KIND = { terbit: 'Penerbitan faktur', batal_faktur: 'Pembatalan faktur', batal_bayar: 'Pembatalan pembayaran' };
+  const apCfg = () => (DB.s.settings.approval || {});
+  const isApprover = () => typeof Auth === 'undefined' || !Auth.user() || Auth.can('approve');
+  function discPct(d) {
+    const t = Calc.totals(d);
+    return t.gross > 0 ? (t.discount / t.gross) * 100 : 0;
+  }
+  // Alasan faktur perlu disetujui (kosong = boleh langsung terbit)
+  function issueReasons(inv, force) {
+    const c = apCfg();
+    if (!c.enabled || (!force && isApprover())) return [];
+    const out = [];
+    const total = Calc.totals(inv).total;
+    if (U.toInt(c.invoiceLimit) > 0 && total >= U.toInt(c.invoiceLimit)) out.push(`nilai ${U.rp(total)} ≥ batas ${U.rp(c.invoiceLimit)}`);
+    const dp = discPct(inv);
+    if (U.num(c.discountPct) >= 0 && c.discountPct !== '' && c.discountPct !== null && dp > U.num(c.discountPct) + 1e-9) out.push(`diskon ${dp.toFixed(1).replace('.', ',')}% > batas ${U.num(c.discountPct)}%`);
+    return out;
+  }
+  const cancelNeedsApproval = () => { const c = apCfg(); return !!(c.enabled && c.cancel && !isApprover()); };
+  // Boleh mengajukan pembatalan? (persetujuan aktif & bukan direktur)
+  function canRequestCancel(kind) {
+    const c = apCfg();
+    if (!c.enabled || isApprover()) return false;
+    if (!c.cancel && Auth.can('trx.cancel')) return false; // langsung batalkan saja
+    return Auth.can('trx.cancel') || Auth.can(kind === 'batal_faktur' ? 'invoice.issue' : 'payment.record');
+  }
+  const pendingFor = (refId) => DB.s.approvals.find(a => a.refId === refId && a.status === 'menunggu');
+  function requestApproval(kind, refId, note) {
+    if (!AP_KIND[kind]) err('Jenis persetujuan tidak dikenal');
+    note = (note || '').trim();
+    return DB.tx(st => {
+      const coll = kind === 'batal_bayar' ? 'payments' : 'invoices';
+      const ref = DB.get(coll, refId);
+      if (!ref) err('Dokumen tidak ditemukan');
+      if (pendingFor(refId)) err('Dokumen ini sudah menunggu persetujuan direktur');
+      let reasons;
+      if (kind === 'terbit') { if (ref.status !== 'draf') err('Hanya draf yang dapat diajukan untuk diterbitkan'); reasons = issueReasons(ref, true); if (!reasons.length) reasons = ['Diajukan untuk ditinjau']; }
+      else {
+        if (!note) err('Alasan pembatalan wajib diisi');
+        if (kind === 'batal_faktur') cancelInvoiceCheck(ref);
+        if (kind === 'batal_bayar' && ref.status === 'batal') err('Pembayaran sudah dibatalkan');
+        reasons = [AP_KIND[kind]];
+      }
+      const a = { id: U.uid(), kind, refId, refNo: ref.no || ref.draftNo, customerId: ref.customerId, amount: kind === 'batal_bayar' ? ref.amount : Calc.totals(ref).total,
+        reasons, note, status: 'menunggu', requestedBy: me().username, requestedName: me().name, requestedAt: U.nowISO() };
+      st.approvals.push(a);
+      DB.log('Ajukan', 'Persetujuan', a.refNo, `${AP_KIND[kind]} · ${reasons.join('; ')}${note ? ' · ' + note : ''}`);
+      return a;
+    });
+  }
+  function decideApproval(id, ok, note) {
+    if (!isApprover()) err('Hanya pemegang hak persetujuan (direktur) yang dapat memutuskan');
+    note = (note || '').trim();
+    if (!ok && !note) err('Tuliskan alasan penolakan');
+    return DB.tx(st => {
+      const a = DB.get('approvals', id);
+      if (!a || a.status !== 'menunggu') err('Permintaan ini sudah diproses');
+      if (ok) {
+        if (a.kind === 'terbit') issueInner(DB.get('invoices', a.refId));
+        else if (a.kind === 'batal_faktur') cancelInvoiceInner(a.refId, `${a.note} (disetujui ${me().name})`);
+        else cancelPaymentInner(st, a.refId, `${a.note} (disetujui ${me().name})`);
+      }
+      a.status = ok ? 'disetujui' : 'ditolak'; a.decidedBy = me().username; a.decidedName = me().name; a.decidedAt = U.nowISO(); a.decisionNote = note;
+      if (ok && a.kind === 'terbit') a.refNo = DB.get('invoices', a.refId).no;
+      DB.log(ok ? 'Setujui' : 'Tolak', 'Persetujuan', a.refNo, `${AP_KIND[a.kind]}${note ? ' · ' + note : ''}`);
+      return a;
+    });
+  }
+  function withdrawApproval(id) {
+    return DB.tx(() => {
+      const a = DB.get('approvals', id);
+      if (!a || a.status !== 'menunggu') err('Permintaan ini sudah diproses');
+      if (a.requestedBy !== me().username) err('Hanya pengaju yang dapat menarik permintaan');
+      a.status = 'ditarik'; a.decidedAt = U.nowISO(); a.decidedBy = me().username;
+      DB.log('Tarik', 'Persetujuan', a.refNo, AP_KIND[a.kind]);
+    });
+  }
+
+  // ---------- Rekonsiliasi bank (mutasi rekening ↔ pembayaran tercatat) ----------
+  const matchedIds = () => new Set(DB.s.bankStatements.filter(l => l.paymentId).map(l => l.paymentId));
+  const lineOfPayment = (pid) => DB.s.bankStatements.find(l => l.paymentId === pid);
+  function paymentCandidates(line, all = false) {
+    const used = matchedIds();
+    return DB.s.payments.filter(p => p.status !== 'batal' && !used.has(p.id) && (all || p.amount === line.amount) &&
+      (!line.bankAccountId || !p.bankAccountId || p.bankAccountId === line.bankAccountId) && Math.abs(U.diffDays(line.date, p.date)) <= (all ? 45 : 10))
+      .map(p => {
+        const d = (line.desc || '').toUpperCase();
+        const nos = DB.s.allocations.filter(a => a.paymentId === p.id).map(a => (DB.get(a.targetType === 'INV' ? 'invoices' : 'openingBalances', a.targetId) || {}).no).filter(Boolean);
+        const words = custName(p.customerId).toUpperCase().replace(/^(PT|CV|UD|PD)\.?\s+/, '').split(/[^A-Z0-9]+/).filter(w => w.length >= 4);
+        const hint = (p.ref && p.ref.length >= 4 && d.includes(p.ref.toUpperCase())) || nos.some(n => d.includes(n.toUpperCase())) || words.some(w => d.includes(w));
+        return { p, hint, score: (p.amount === line.amount ? 100 : 0) + (hint ? 20 : 0) - Math.abs(U.diffDays(line.date, p.date)) };
+      }).sort((a, b) => b.score - a.score);
+  }
+  function autoMatchInner(st) {
+    let n = 0;
+    st.bankStatements.filter(l => l.status === 'belum' && l.amount > 0).sort(U.by('date')).forEach(l => {
+      const c = paymentCandidates(l);
+      if (!c.length) return;
+      if (c.length === 1 || c[0].score > c[1].score) {
+        l.paymentId = c[0].p.id; l.status = 'cocok'; l.matchedBy = 'otomatis'; l.matchedAt = U.nowISO(); n++;
+      }
+    });
+    return n;
+  }
+  function importStatement(bankAccountId, rows, fileName) {
+    if (!bankAccountId) err('Pilih rekening bank');
+    if (!rows.length) err('Tidak ada baris mutasi yang terbaca');
+    return DB.tx(st => {
+      const have = new Set(st.bankStatements.map(l => l.id)), seen = {};
+      const batch = U.uid();
+      let added = 0, skipped = 0;
+      rows.forEach(r => {
+        const amount = U.toInt(r.amount);
+        if (!r.date || !amount) return;
+        const base = `${bankAccountId}|${r.date}|${amount}|${(r.desc || '').trim().toUpperCase()}`;
+        seen[base] = (seen[base] || 0) + 1;
+        const id = 'bs' + Crypto.sha256(base + '|' + seen[base]).slice(0, 22);
+        if (have.has(id)) { skipped++; return; }
+        st.bankStatements.push({ id, batch, file: fileName || '', bankAccountId, date: r.date, desc: (r.desc || '').trim().slice(0, 300), amount,
+          status: amount > 0 ? 'belum' : 'debit', paymentId: '', importedAt: U.nowISO(), importedBy: me().username });
+        have.add(id); added++;
+      });
+      const matched = autoMatchInner(st);
+      const acc = DB.get('bankAccounts', bankAccountId) || {};
+      DB.log('Impor', 'Mutasi bank', `${acc.bank || ''} ${acc.number || ''}`.trim(), `${added} baris baru, ${skipped} sudah ada, ${matched} cocok otomatis${fileName ? ' · ' + fileName : ''}`);
+      return { added, skipped, matched };
+    });
+  }
+  const autoMatch = () => DB.tx(st => { const n = autoMatchInner(st); if (n) DB.log('Cocokkan', 'Mutasi bank', 'Otomatis', `${n} baris`); return n; });
+  function matchLine(lineId, paymentId) {
+    return DB.tx(() => {
+      const l = DB.get('bankStatements', lineId), p = DB.get('payments', paymentId);
+      if (!l || !p || p.status === 'batal') err('Data tidak ditemukan');
+      if (lineOfPayment(paymentId)) err('Pembayaran ini sudah dicocokkan dengan baris mutasi lain');
+      if (p.amount !== l.amount) err(`Nominal berbeda: mutasi ${U.rp(l.amount)}, pembayaran ${U.rp(p.amount)}`);
+      Object.assign(l, { paymentId, status: 'cocok', matchedBy: me().username, matchedAt: U.nowISO() });
+      DB.log('Cocokkan', 'Mutasi bank', p.no, `${U.d(l.date)} · ${U.rp(l.amount)}`);
+    });
+  }
+  function setLineStatus(lineId, status, note) {
+    return DB.tx(() => {
+      const l = DB.get('bankStatements', lineId);
+      if (!l) err('Baris tidak ditemukan');
+      Object.assign(l, { status, paymentId: '', note: note || '', matchedBy: me().username, matchedAt: U.nowISO() });
+      DB.log(status === 'abaikan' ? 'Abaikan' : 'Lepas', 'Mutasi bank', U.d(l.date), `${U.rp(l.amount)}${note ? ' · ' + note : ''}`);
+    });
+  }
+  function deleteBatch(batch) {
+    return DB.tx(st => {
+      const n = st.bankStatements.filter(l => l.batch === batch).length;
+      st.bankStatements = st.bankStatements.filter(l => l.batch !== batch);
+      DB.log('Hapus', 'Mutasi bank', 'Satu kali impor', `${n} baris`);
+      return n;
+    });
+  }
+
   return { saveCustomer, saveProduct, saveInvoice, issueInvoice, deleteDraft, cancelInvoice, duplicateInvoice, termDays, recordPayment, cancelPayment, applyCredit, refund, creditNote,
     saveOpeningBalance, cancelOpeningBalance, saveContract, saveQuotation, quotationToInvoice, PERIOD_MONTHS, recurringPeriods, periodInvoice, generateRecurring, runAllRecurring,
-    saveRecurring, extendRecurring, saveExpense, cancelExpense, createDunning, custName };
+    saveRecurring, extendRecurring, saveExpense, cancelExpense, createDunning, custName,
+    AP_KIND, issueReasons, cancelNeedsApproval, canRequestCancel, pendingFor, requestApproval, decideApproval, withdrawApproval, isApprover,
+    paymentCandidates, lineOfPayment, importStatement, autoMatch, matchLine, setLineStatus, deleteBatch };
 })();

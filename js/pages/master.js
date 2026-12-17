@@ -20,7 +20,7 @@
         <div class="field"><label>Kabupaten/Kota</label><input class="input" name="city" value="${e(c.city || '')}"></div>
         <div class="field"><label>Nomor telepon</label><input class="input" name="phone" value="${e(c.phone)}" inputmode="tel"></div>
         <div class="field"><label>Nomor WhatsApp</label><input class="input" name="wa" value="${e(c.wa)}" inputmode="tel" placeholder="08xx"></div>
-        <div class="field"><label>Email</label><input class="input" name="email" type="email" value="${e(c.email)}"></div>
+        <div class="field"><label>Email</label><input class="input" name="email" type="email" value="${e(c.email)}"><label class="check small" style="margin-top:6px"><input type="checkbox" name="noEmail" ${c.noEmail ? 'checked' : ''}> Jangan kirim pengingat email otomatis</label></div>
         <div class="field"><label>NPWP <span class="hint">(opsional)</span></label><input class="input" name="npwp" value="${e(c.npwp)}"></div>
         <div class="field"><label>NIK <span class="hint">(opsional)</span></label><input class="input" name="nik" value="${e(c.nik)}" maxlength="16"></div>
         <div class="field"><label>Batas kredit (Rp)</label><input class="input" name="creditLimit" data-money value="${e(c.creditLimit || 0)}"></div>

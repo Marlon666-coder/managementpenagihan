@@ -4,7 +4,8 @@ const DB = (() => {
   const KEY = 'metha_penagihan_db_v1';
   const AUTO_KEY = 'metha_penagihan_autobackup_v1';
   const COLLECTIONS = ['users', 'bankAccounts', 'customers', 'categories', 'products', 'contracts', 'quotations', 'invoices', 'payments', 'allocations',
-    'receipts', 'openingBalances', 'creditNotes', 'refunds', 'expenses', 'recurring', 'dunning', 'auditLogs', 'notifLog'];
+    'receipts', 'openingBalances', 'creditNotes', 'refunds', 'expenses', 'recurring', 'dunning', 'auditLogs', 'notifLog', 'approvals', 'bankStatements', 'emailLog'];
+  const OPTIONAL = ['approvals', 'bankStatements', 'emailLog']; // koleksi baru: cadangan lama tanpa tabel ini tetap valid
 
   // Hak akses (permission) — dapat dikonfigurasi di Manajemen Pengguna
   const PERMS = [
@@ -14,6 +15,7 @@ const DB = (() => {
     ['invoice.issue', 'Menerbitkan faktur'],
     ['payment.record', 'Mencatat pembayaran'],
     ['trx.cancel', 'Membatalkan / mengoreksi transaksi'],
+    ['approve', 'Menyetujui transaksi (persetujuan direktur)'],
     ['cost.view', 'Melihat harga modal'],
     ['report.view', 'Melihat laporan keuangan'],
     ['master.edit', 'Mengelola barang/jasa, kontrak & penagihan berkala'],
@@ -28,7 +30,7 @@ const DB = (() => {
     const pick = (keys) => Object.fromEntries(PERMS.map(p => [p[0], keys.includes(p[0])]));
     return {
       admin: { name: 'Administrator', perms: all },
-      direktur: { name: 'Direktur', perms: pick(['dashboard.view', 'customer.add', 'invoice.draft', 'invoice.issue', 'payment.record', 'trx.cancel', 'cost.view', 'report.view', 'master.edit', 'expense.record', 'audit.view']) },
+      direktur: { name: 'Direktur', perms: pick(['dashboard.view', 'customer.add', 'invoice.draft', 'invoice.issue', 'payment.record', 'trx.cancel', 'approve', 'cost.view', 'report.view', 'master.edit', 'expense.record', 'audit.view']) },
       keuangan: { name: 'Keuangan', perms: pick(['dashboard.view', 'customer.add', 'invoice.draft', 'invoice.issue', 'payment.record', 'cost.view', 'report.view', 'master.edit', 'expense.record']) },
       operator: { name: 'Operator', perms: pick(['dashboard.view', 'customer.add', 'invoice.draft']) },
     };
@@ -60,6 +62,10 @@ const DB = (() => {
     idleMinutes: 15, maxLoginAttempts: 5,
     invoiceNote: 'Pembayaran dianggap sah apabila dana telah diterima pada rekening perusahaan. Mohon cantumkan nomor faktur pada berita transfer.',
     autoBackup: true,
+    // Persetujuan direktur: faktur besar/diskon besar dan pembatalan transaksi perlu disetujui pemegang hak "approve"
+    approval: { enabled: false, invoiceLimit: 50000000, discountPct: 10, cancel: true },
+    // Email otomatis (mode online, melalui Brevo). Kunci API disimpan di Vault server, tidak di sini.
+    email: { enabled: false, senderName: 'CV. METHA', senderEmail: '', replyTo: '', auto: false, stages: ['H-3', 'H', 'H+7'], bcc: false, appUrl: '' },
     verifySecret: Crypto.randomSecret(),
   });
 
@@ -84,8 +90,10 @@ const DB = (() => {
     state.settings = Object.assign(base.settings, state.settings || {});
     state.settings.company = Object.assign(base.settings.company, state.settings.company || {});
     state.settings.numbering = Object.assign(defaultNumbering(), state.settings.numbering || {});
+    state.settings.approval = Object.assign(base.settings.approval, state.settings.approval || {});
+    state.settings.email = Object.assign(base.settings.email, state.settings.email || {});
     state.roles = state.roles || defaultRoles();
-    Object.values(state.roles).forEach(r => PERMS.forEach(([k]) => { if (r.perms[k] === undefined) r.perms[k] = false; }));
+    Object.entries(state.roles).forEach(([id, r]) => PERMS.forEach(([k]) => { if (r.perms[k] === undefined) r.perms[k] = k === 'approve' ? (id === 'admin' || id === 'direktur') : false; }));
     if (!state.settings.verifySecret) state.settings.verifySecret = Crypto.randomSecret();
     state.sequences = state.sequences || {}; state.counters = state.counters || {}; state.notifReads = state.notifReads || {};
   }
@@ -277,7 +285,7 @@ const DB = (() => {
     if (obj.app !== 'METHA-PENAGIHAN' || !obj.data) { res.errors.push('Berkas bukan cadangan aplikasi ini'); return res; }
     const sum = await U.sha256(JSON.stringify(obj.data));
     if (sum !== obj.checksum) res.errors.push('Checksum tidak cocok — berkas mungkin rusak atau telah diubah');
-    COLLECTIONS.forEach(c => { if (!Array.isArray(obj.data[c])) res.errors.push(`Tabel "${c}" tidak ditemukan`); else res.counts[c] = obj.data[c].length; });
+    COLLECTIONS.forEach(c => { if (!Array.isArray(obj.data[c]) && OPTIONAL.includes(c)) obj.data[c] = []; if (!Array.isArray(obj.data[c])) res.errors.push(`Tabel "${c}" tidak ditemukan`); else res.counts[c] = obj.data[c].length; });
     // Uji konsistensi referensi
     const ids = (c) => new Set((obj.data[c] || []).map(x => x.id));
     const cust = ids('customers'), inv = ids('invoices'), pay = ids('payments'), ob = ids('openingBalances');

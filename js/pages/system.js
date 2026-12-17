@@ -19,7 +19,7 @@
       if (!stage) return;
       const text = `Yth. ${c.pic || c.name},\n\nKami mengingatkan tagihan ${r.no} sebesar ${U.rp(r.outstanding)} ${stage[3]}. Mohon dapat segera diselesaikan.\n\nTerima kasih.\n${co}`;
       out.push({ key: `${r.type}:${r.id}:${stage[0]}`, cat: 'Penagihan', stage: stage[0], title: stage[1], level: stage[2], date: dd > 0 ? U.addDays(r.dueDate, dd <= 3 ? -3 : -7) : U.addDays(r.dueDate, dd === 0 ? 0 : dd > -7 ? 1 : 7),
-        msg: `${r.no} — ${c.name}: sisa ${U.rp(r.outstanding)} ${stage[3]}`, link: r.type === 'INV' ? '#/faktur/' + r.id : '#/saldo-awal', wa: c.wa, email: c.email, text, subject: `Pengingat tagihan ${r.no}` });
+        msg: `${r.no} — ${c.name}: sisa ${U.rp(r.outstanding)} ${stage[3]}`, link: r.type === 'INV' ? '#/faktur/' + r.id : '#/saldo-awal', wa: c.wa, email: c.email, cust: c.id, tid: r.id, text, subject: `Pengingat tagihan ${r.no}` });
     });
     DB.s.contracts.filter(k => k.status === 'Aktif' && k.end).forEach(k => {
       const left = U.diffDays(k.end, T);
@@ -31,6 +31,7 @@
       const d = U.diffDays(p.issueDate, T);
       if (d <= 3) out.push({ key: `REC:${r.id}:${p.key}`, cat: 'Penagihan berkala', stage: 'Jadwal', title: 'Penagihan berkala sesuai jadwal', level: d <= 0 ? 'warn' : 'info', date: U.addDays(p.issueDate, -3), msg: `${r.name} — periode ${p.label}, terbit ${U.d(p.issueDate)}${d <= 0 ? ' (belum dibuat)' : ''}`, link: '#/berkala?lihat=' + r.id });
     });
+    if (Pages._approval) out.push(...Pages._approval.notifs());
     DB.s.notifLog.slice(0, 30).forEach(n => out.push({ key: 'LOG:' + n.id, cat: 'Pembayaran', stage: 'Saat dicatat', title: n.title, level: 'ok', date: n.at.slice(0, 10), msg: n.msg, link: n.link }));
     return out.sort((a, b) => (b.date > a.date ? 1 : -1));
   }
@@ -42,8 +43,10 @@
       let cat = '';
       const draw = () => {
         const all = buildNotifs(), list = all.filter(n => !cat || n.cat === cat);
-        const cats = ['Penagihan', 'Kontrak', 'Penagihan berkala', 'Pembayaran'];
+        const cats = ['Penagihan', 'Persetujuan', 'Kontrak', 'Penagihan berkala', 'Pembayaran'].filter(c => c !== 'Persetujuan' || all.some(n => n.cat === c));
         const col = { info: 'var(--info)', warn: '#eab308', danger: 'var(--danger)', ok: 'var(--ok)' };
+        const serverMail = DB.mode === 'cloud' && DB.s.settings.email && DB.s.settings.email.enabled && (Auth.can('invoice.issue') || Auth.can('payment.record'));
+        const sentKeys = new Set((DB.s.emailLog || []).filter(x => x.status !== 'gagal').flatMap(x => x.keys || []));
         el.innerHTML = `${UI.head('Notifikasi & Pengingat', `${all.filter(n => !DB.s.notifReads[n.key]).length} belum dibaca`, '<button class="btn" id="all">Tandai semua dibaca</button>')}
           <div class="alert info">Jadwal pengingat: H-7 mendekati jatuh tempo · H-3 pengingat pembayaran · Hari H · H+1 menunggak · H+7 tunggakan lanjutan · H-30 kontrak berakhir · penagihan bulanan sesuai jadwal · pembayaran diterima. Pengiriman WhatsApp & email dilakukan dengan satu klik (membuka aplikasi WhatsApp/email dengan pesan siap kirim). Pengiriman WhatsApp otomatis memerlukan integrasi layanan resmi WhatsApp Business API dan server.</div>
           <div class="tabs">${['', ...cats].map(c => `<button data-c="${c}" class="${c === cat ? 'active' : ''}">${c || 'Semua'} (${all.filter(n => !c || n.cat === c).length})</button>`).join('')}</div>
@@ -51,12 +54,18 @@
             <div style="flex:1;min-width:0"><div><b>${e(n.title)}</b> <span class="badge b-draf">${e(n.stage)}</span> <span class="small muted">${U.d(n.date)}</span></div><div class="small">${e(n.msg)}</div></div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:flex-end"><a class="btn sm" href="${n.link}" data-read="${e(n.key)}">Buka</a>
               ${n.wa ? `<a class="btn sm" target="_blank" rel="noopener" data-read="${e(n.key)}" href="https://wa.me/${U.waNumber(n.wa)}?text=${encodeURIComponent(n.text)}">WhatsApp</a>` : ''}
-              ${n.email ? `<a class="btn sm" data-read="${e(n.key)}" href="mailto:${e(n.email)}?subject=${encodeURIComponent(n.subject)}&body=${encodeURIComponent(n.text)}">Email</a>` : ''}
+              ${n.email ? (serverMail ? `<button class="btn sm" data-send="${e(n.key)}" data-cust="${e(n.cust)}" data-tid="${e(n.tid)}">${sentKeys.has(n.key) ? 'Email ✓' : 'Kirim email'}</button>` : `<a class="btn sm" data-read="${e(n.key)}" href="mailto:${e(n.email)}?subject=${encodeURIComponent(n.subject)}&body=${encodeURIComponent(n.text)}">Email</a>`) : ''}
               ${DB.s.notifReads[n.key] ? '' : `<button class="btn sm ghost" data-mark="${e(n.key)}" title="Tandai dibaca">✓</button>`}</div></div>`).join('') || '<div class="empty">Tidak ada notifikasi 🎉</div>'}</div>`;
         U.$('#all').onclick = () => { DB.tx(st => all.forEach(n => st.notifReads[n.key] = true)); App.render(); };
         U.$$('[data-c]', el).forEach(b => b.onclick = () => { cat = b.dataset.c; draw(); });
         U.$$('[data-mark]', el).forEach(b => b.onclick = () => { DB.tx(st => { st.notifReads[b.dataset.mark] = true; }); App.render(); });
         U.$$('[data-read]', el).forEach(a => a.addEventListener('click', () => { DB.tx(st => { st.notifReads[a.dataset.read] = true; }); }));
+        U.$$('[data-send]', el).forEach(b => b.onclick = async () => {
+          if (sentKeys.has(b.dataset.send) && !(await U.confirm('Pengingat tahap ini sudah pernah dikirim ke pelanggan. Kirim lagi?'))) return;
+          b.disabled = true; b.textContent = 'Mengirim…';
+          try { DB.tx(st => { st.notifReads[b.dataset.send] = true; }); await Cloud.emailSend(b.dataset.cust, [b.dataset.tid], 'pengingat'); U.toast('Email pengingat dikirim ke pelanggan', 'ok'); draw(); }
+          catch (err) { U.toast(err.message, 'err'); b.disabled = false; b.textContent = 'Kirim email'; }
+        });
       };
       draw();
     },
@@ -167,7 +176,7 @@
     render(el, _, q) {
       const S = DB.s.settings, co = S.company;
       const tab = q.tab || 'perusahaan';
-      const T = [['perusahaan', 'Identitas perusahaan'], ['bank', 'Rekening bank'], ['pajak', 'Pajak'], ['nomor', 'Format nomor dokumen'], ['sistem', 'Tampilan & sistem'], ['kategori', 'Kategori usaha']];
+      const T = [['perusahaan', 'Identitas perusahaan'], ['bank', 'Rekening bank'], ['pajak', 'Pajak'], ['nomor', 'Format nomor dokumen'], ['sistem', 'Tampilan & sistem'], ['persetujuan', 'Persetujuan direktur'], ['email', 'Email otomatis'], ['kategori', 'Kategori usaha']];
       el.innerHTML = UI.head('Pengaturan', 'Identitas dan konfigurasi perusahaan') + `<div class="tabs">${T.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div><div id="tab"></div>`;
       U.$$('.tabs button', el).forEach(b => b.onclick = () => App.go('#/pengaturan?tab=' + b.dataset.t));
       const box = U.$('#tab');
@@ -229,6 +238,73 @@
           </form><div style="text-align:right;margin-top:12px"><button class="btn" id="resetc">Warna bawaan</button> <button class="btn primary" id="saves">Simpan</button></div></div></div>`;
         U.$('#resetc').onclick = () => { U.$('[name=primary]').value = '#0f2a4a'; U.$('[name=accent]').value = '#c9a227'; };
         U.$('#saves').onclick = () => { const d = U.formData(U.$('#sf')); DB.tx(() => { S.docColor = { primary: d.primary, accent: d.accent }; S.theme = d.theme; S.idleMinutes = Math.max(0, d.idleMinutes); S.maxLoginAttempts = Math.max(3, d.maxLoginAttempts); S.autoBackup = d.autoBackup; DB.log('Ubah', 'Pengaturan', 'Sistem', ''); }); localStorage.removeItem('metha_theme'); U.toast('Tersimpan', 'ok'); App.render(); };
+      }
+      if (tab === 'persetujuan') {
+        const A = S.approval;
+        const holders = Object.entries(DB.s.roles).filter(([, r]) => r.perms.approve).map(([, r]) => r.name);
+        box.innerHTML = `<div class="card"><div class="card-b"><form class="form-grid" id="apf">
+          <div class="field full"><label class="check"><input type="checkbox" name="enabled" ${A.enabled ? 'checked' : ''}> <b>Aktifkan persetujuan direktur</b></label>
+            <span class="hint">Bila aktif, faktur di atas batas berikut tidak bisa langsung diterbitkan oleh staf: draf diajukan dulu, lalu direktur menyetujui (faktur otomatis terbit) atau menolak.</span></div>
+          <div class="field"><label>Faktur senilai mulai (Rp) perlu persetujuan</label><input class="input" name="invoiceLimit" data-money value="${U.fmtN(A.invoiceLimit || 0)}"><span class="hint">Isi 0 bila tidak dibatasi nilai.</span></div>
+          <div class="field"><label>Diskon lebih dari (%) perlu persetujuan</label><input class="input" name="discountPct" type="number" min="0" max="100" step="0.5" value="${A.discountPct === '' || A.discountPct === null ? '' : U.num(A.discountPct)}"><span class="hint">Kosongkan bila diskon tidak dibatasi. Isi 0 agar setiap diskon perlu persetujuan.</span></div>
+          <div class="field full"><label class="check"><input type="checkbox" name="cancel" ${A.cancel ? 'checked' : ''}> Pembatalan faktur dan pembayaran juga perlu persetujuan</label>
+            <span class="hint">Staf keuangan dapat <i>mengajukan</i> pembatalan; pembatalan baru terjadi setelah disetujui.</span></div></form>
+          <div class="alert info" style="margin-top:12px">Pemegang hak persetujuan saat ini: <b>${e(holders.join(', ') || '—')}</b>. Atur di Manajemen Pengguna → Hak akses peran (“${e(DB.PERMS.find(p => p[0] === 'approve')[1])}”). Pemegang hak ini tidak perlu mengajukan persetujuan.</div>
+          <div style="text-align:right;margin-top:12px"><button class="btn primary" id="saveap">Simpan</button></div></div></div>`;
+        U.bindMoney(box);
+        U.$('#saveap').onclick = () => {
+          const f = U.$('#apf'), d = U.formData(f), pct = U.$('[name=discountPct]', f).value.trim();
+          DB.tx(() => { S.approval = { enabled: !!d.enabled, invoiceLimit: Math.max(0, U.toInt(d.invoiceLimit)), discountPct: pct === '' ? '' : Math.min(100, Math.max(0, U.num(pct))), cancel: !!d.cancel };
+            DB.log('Ubah', 'Pengaturan', 'Persetujuan direktur', S.approval.enabled ? `Aktif · faktur ≥ ${U.rp(S.approval.invoiceLimit)} · diskon > ${S.approval.discountPct === '' ? '-' : S.approval.discountPct + '%'}${S.approval.cancel ? ' · pembatalan' : ''}` : 'Nonaktif'); });
+          U.toast('Pengaturan persetujuan tersimpan', 'ok'); App.render();
+        };
+      }
+      if (tab === 'email') {
+        const M = S.email;
+        const STAGES = [['H-7', '7 hari sebelum jatuh tempo'], ['H-3', '3 hari sebelum'], ['H', 'Pada hari jatuh tempo'], ['H+1', '1 hari terlambat'], ['H+7', '7 hari terlambat'], ['H+14', '14 hari terlambat'], ['H+30', '30 hari terlambat']];
+        const logs = (DB.s.emailLog || []).slice(0, 40);
+        const stBadge = (x) => x.status === 'terkirim' ? UI.pill('Terkirim', 'b-lunas') : x.status === 'gagal' ? UI.pill('Gagal', 'b-lewat') : UI.pill('Dalam antrean', 'b-belum');
+        if (DB.mode !== 'cloud') {
+          box.innerHTML = `<div class="card"><div class="card-b"><div class="alert warn" style="margin:0"><b>Email otomatis hanya tersedia di mode online (Supabase).</b> Di mode ini, tombol <i>Email</i> pada menu Notifikasi membuka aplikasi email di komputer Anda dengan pesan pengingat yang sudah terisi.</div></div></div>`;
+        } else {
+          box.innerHTML = `<div class="grid g2" style="align-items:start">
+            <div class="card"><div class="card-h"><h3>Pengirim & jadwal</h3></div><div class="card-b"><form class="form-grid" style="grid-template-columns:1fr" id="emf">
+              <label class="check"><input type="checkbox" name="enabled" ${M.enabled ? 'checked' : ''}> <b>Aktifkan email ke pelanggan</b></label>
+              <div class="field"><label>Nama pengirim</label><input class="input" name="senderName" value="${e(M.senderName || co.name)}"></div>
+              <div class="field"><label>Email pengirim (harus sudah diverifikasi di Brevo)</label><input class="input" type="email" name="senderEmail" value="${e(M.senderEmail)}" placeholder="mis. penagihan.metha@gmail.com"></div>
+              <div class="field"><label>Balasan pelanggan dikirim ke (opsional)</label><input class="input" type="email" name="replyTo" value="${e(M.replyTo)}"></div>
+              <label class="check"><input type="checkbox" name="bcc" ${M.bcc ? 'checked' : ''}> Kirim salinan (BCC) ke email perusahaan ${co.email ? `(${e(co.email)})` : ''}</label>
+              <label class="check"><input type="checkbox" name="auto" ${M.auto ? 'checked' : ''}> <b>Kirim pengingat otomatis setiap hari pukul 08.00 WITA</b></label>
+              <div class="field"><label>Tahap pengingat otomatis</label><div class="chips">${STAGES.map(([k, l]) => `<label class="check"><input type="checkbox" data-stage="${k}" ${M.stages.includes(k) ? 'checked' : ''}> <b>${k}</b> <span class="muted small">${l}</span></label>`).join('')}</div>
+                <span class="hint">Satu pelanggan menerima satu email berisi semua tagihannya yang masuk tahap tersebut. Setiap tahap hanya dikirim sekali per tagihan. Pelanggan tanpa alamat email atau yang ditandai “jangan kirim email” dilewati.</span></div></form>
+              <div style="text-align:right;margin-top:12px"><button class="btn primary" id="saveem">Simpan</button></div></div></div>
+            <div style="display:flex;flex-direction:column;gap:16px">
+              <div class="card"><div class="card-h"><h3>Status server email</h3></div><div class="card-b" id="ems"><p class="muted">Memeriksa…</p></div></div>
+              <div class="card"><div class="card-h"><h3>Kunci API Brevo</h3></div><div class="card-b">
+                <p class="muted" style="margin-top:0">Kunci disimpan terenkripsi di server (Supabase Vault) dan tidak pernah ditampilkan lagi.</p>
+                <div style="display:flex;gap:8px"><input class="input" type="password" id="bkey" placeholder="xkeysib-…" autocomplete="off"><button class="btn" id="savekey">Simpan kunci</button></div></div></div>
+              <div class="card"><div class="card-h"><h3>Uji kirim</h3></div><div class="card-b"><div style="display:flex;gap:8px"><input class="input" type="email" id="tto" value="${e(co.email || '')}" placeholder="email tujuan uji"><button class="btn" id="test">Kirim email uji</button></div></div></div>
+            </div></div>
+            <div class="card" style="margin-top:16px"><div class="card-h"><h3>Riwayat email</h3><span class="hint" style="margin-left:auto">40 terakhir</span></div><div class="table-wrap"><table class="tbl"><thead><tr><th>Waktu</th><th>Kepada</th><th>Perihal</th><th>Jenis</th><th>Status</th></tr></thead><tbody>
+              ${logs.map(x => `<tr><td>${U.fmtDT(x.at)}</td><td>${e(x.customer || '')}<div class="small muted">${e(x.to)}</div></td><td>${e(x.subject)}</td><td>${e(x.kind === 'pengingat' && x.by === 'sistem' ? 'otomatis' : x.kind || '')}</td><td>${stBadge(x)}${x.error ? `<div class="small text-danger">${e(String(x.error).slice(0, 140))}</div>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Belum ada email terkirim</td></tr>'}</tbody></table></div></div>`;
+          Cloud.emailStatus().then(st => {
+            const ok = (b) => b ? '<span class="text-ok">✓</span>' : '<span class="text-danger">✗</span>';
+            U.$('#ems').innerHTML = `<div class="summary-box"><div class="r"><span>Skrip email.sql terpasang</span><b>${ok(true)}</b></div><div class="r"><span>Kunci API Brevo</span><b>${st.keySet ? ok(true) + ' terpasang' : ok(false) + ' belum'}</b></div>
+              <div class="r"><span>Jadwal harian 08.00 WITA</span><b>${ok(st.scheduled)}</b></div><div class="r"><span>Email 24 jam terakhir</span><b>${st.sentToday} / ±300</b></div>${st.failedToday ? `<div class="r text-danger"><span>Gagal 24 jam terakhir</span><b>${st.failedToday}</b></div>` : ''}</div>`;
+          }).catch(err => {
+            U.$('#ems').innerHTML = /function|could not find|schema cache/i.test(err.message) ? `<div class="alert warn" style="margin:0">Fitur email belum dipasang di server. Jalankan berkas <code>supabase/email.sql</code> di Supabase → SQL Editor (sekali saja), lalu buka lagi halaman ini.</div>` : `<div class="alert danger" style="margin:0">${e(err.message)}</div>`;
+          });
+          U.$('#saveem').onclick = () => {
+            const d = U.formData(U.$('#emf'));
+            if (d.enabled && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(d.senderEmail || '')) return U.toast('Isi email pengirim yang valid', 'err');
+            const stages = U.$$('[data-stage]', box).filter(x => x.checked).map(x => x.dataset.stage);
+            DB.tx(() => { S.email = { ...S.email, enabled: !!d.enabled, senderName: d.senderName || co.name, senderEmail: (d.senderEmail || '').trim(), replyTo: (d.replyTo || '').trim(), bcc: !!d.bcc, auto: !!d.auto, stages, appUrl: location.href.split('#')[0] };
+              DB.log('Ubah', 'Pengaturan', 'Email otomatis', `${S.email.enabled ? 'Aktif' : 'Nonaktif'}${S.email.auto ? ' · otomatis ' + stages.join(', ') : ''}`); });
+            U.toast('Pengaturan email tersimpan', 'ok');
+          };
+          U.$('#savekey').onclick = async () => { const k = U.$('#bkey').value.trim(); if (!k) return U.toast('Tempel kunci API Brevo', 'err'); try { await Cloud.emailSetKey(k); U.$('#bkey').value = ''; U.toast('Kunci API tersimpan di server', 'ok'); App.render(); } catch (err) { U.toast(err.message, 'err'); } };
+          U.$('#test').onclick = async (ev) => { const b = ev.currentTarget; b.disabled = true; try { await Cloud.emailTest(U.$('#tto').value.trim()); U.toast('Email uji dikirim. Periksa kotak masuk (dan folder spam) dalam 1–2 menit.', 'ok'); setTimeout(() => App.render(), 4000); } catch (err) { U.toast(err.message, 'err'); } finally { b.disabled = false; } };
+        }
       }
       if (tab === 'kategori') {
         box.innerHTML = `<div class="card"><div class="card-b"><p class="muted" style="margin-top:0">Kategori usaha CV. METHA untuk barang dan jasa.</p>${DB.s.categories.map(c => `<div class="list-row"><input class="input" data-cat="${c.id}" value="${e(c.name)}"><span class="small muted" style="white-space:nowrap">${DB.s.products.filter(p => p.categoryId === c.id).length} item</span></div>`).join('')}

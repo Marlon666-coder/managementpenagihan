@@ -26,14 +26,16 @@ const ICONS = {
   db: 'M12 8c4.97 0 9-1.34 9-3s-4.03-3-9-3-9 1.34-9 3 4.03 3 9 3zM21 12c0 1.66-4 3-9 3s-9-1.34-9-3M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5', plus: 'M12 5v14M5 12h14', chev: 'M15 18l-6-6 6-6', user: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
   menu: 'M3 12h18M3 6h18M3 18h18', moon: 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z', sun: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42',
+  approve: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4',
+  bank: 'M3 21h18M3 10h18M5 6l7-3 7 3M4 10v11M20 10v11M8 14v3M12 14v3M16 14v3',
   logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
 };
 const icon = (n, size = 18) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS[n] || ''}"/></svg>`;
 
 const MENU = [
-  ['Utama', [['dasbor', 'Dasbor', 'dash', 'dashboard.view'], ['notifikasi', 'Notifikasi', 'bell']]],
+  ['Utama', [['dasbor', 'Dasbor', 'dash', 'dashboard.view'], ['notifikasi', 'Notifikasi', 'bell'], ['persetujuan', 'Persetujuan', 'approve', '_approval']]],
   ['Data Master', [['pelanggan', 'Data Pelanggan', 'users'], ['barang', 'Data Barang', 'box'], ['jasa', 'Data Jasa', 'tool'], ['kontrak', 'Data Kontrak', 'file'], ['impor', 'Impor Excel', 'out', 'customer.add']]],
-  ['Penagihan', [['penawaran', 'Penawaran Harga', 'doc'], ['faktur', 'Faktur Penagihan', 'inv'], ['berkala', 'Penagihan Berkala', 'repeat'], ['pembayaran', 'Pembayaran', 'pay'], ['kwitansi', 'Kwitansi', 'rcpt']]],
+  ['Penagihan', [['penawaran', 'Penawaran Harga', 'doc'], ['faktur', 'Faktur Penagihan', 'inv'], ['berkala', 'Penagihan Berkala', 'repeat'], ['pembayaran', 'Pembayaran', 'pay'], ['kwitansi', 'Kwitansi', 'rcpt'], ['rekonsiliasi', 'Rekonsiliasi Bank', 'bank', 'payment.record']]],
   ['Piutang', [['piutang', 'Piutang Pelanggan', 'debt'], ['saldo-awal', 'Saldo Awal Piutang', 'open'], ['umur-piutang', 'Umur Piutang', 'clock'], ['surat-penagihan', 'Surat Penagihan', 'mail']]],
   ['Keuangan', [['pengeluaran', 'Pengeluaran', 'out', 'expense.record'], ['laporan', 'Laporan', 'chart', 'report.view']]],
   ['Sistem', [['pengguna', 'Manajemen Pengguna', 'shield', 'user.manage'], ['riwayat', 'Riwayat Aktivitas', 'hist', 'audit.view'], ['pengaturan', 'Pengaturan', 'gear', 'settings.manage'], ['cadangan', 'Cadangan Database', 'db', 'backup.manage']]],
@@ -195,7 +197,7 @@ const Palette = (() => {
       DB.s.invoices.filter(i => has(i.no || i.draftNo, Svc.custName(i.customerId), i.period || '')).slice(0, 6).forEach(i => out.push({ g: 'Faktur', t: i.no || i.draftNo, s: Svc.custName(i.customerId), r: U.rp(i.total), h: '#/faktur/' + i.id, ic: 'inv' }));
       DB.s.payments.filter(p => has(p.no, p.ref, Svc.custName(p.customerId))).slice(0, 4).forEach(p => out.push({ g: 'Pembayaran', t: p.no, s: Svc.custName(p.customerId), r: U.rp(p.amount), h: '#/pembayaran/' + p.id, ic: 'pay' }));
     }
-    MENU.forEach(([grp, list]) => list.filter(m => (!m[3] || Auth.can(m[3])) && has(m[1], grp)).forEach(m => out.push({ g: 'Buka menu', t: m[1], s: grp, h: '#/' + m[0], ic: m[2] })));
+    MENU.forEach(([grp, list]) => list.filter(m => (!m[3] || m[3] === '_approval' || Auth.can(m[3])) && has(m[1], grp)).forEach(m => out.push({ g: 'Buka menu', t: m[1], s: grp, h: '#/' + m[0], ic: m[2] })));
     return out;
   }
   function open(initial = '', mode) {
@@ -315,6 +317,7 @@ const App = (() => {
     const page = Pages[name];
     const u = Auth.user();
     const notifCount = Pages.notifikasi ? Pages.notifikasi.unread() : 0;
+    const apCount = Pages._approval && Svc.isApprover() ? Pages._approval.pendingCount() : 0;
     const co = DB.s.settings.company;
     const mini = localStorage.getItem('metha_mini') === '1';
     const creates = [
@@ -328,8 +331,8 @@ const App = (() => {
       <aside class="sidebar" aria-label="Menu utama"><div class="brand"><div class="brand-mark"><div class="logo has-img">${U.logoImg(co.logo)}</div><div>${U.esc(co.name)}<small>Manajemen Penagihan</small></div></div>
           <button class="collapse-btn" id="mini-btn" title="${mini ? 'Lebarkan menu' : 'Ciutkan menu'}" aria-label="Ciutkan menu">${icon(mini ? 'menu' : 'chev', 18)}</button></div>
         <nav class="nav">${MENU.map(([g, items]) => {
-          const vis = items.filter(it => !it[3] || Auth.can(it[3]));
-          return vis.length ? `<div class="nav-group">${g}</div>` + vis.map(([k, l, ic]) => `<a href="#/${k}" class="${k === name ? 'active' : ''}" title="${l}">${icon(ic)}<span>${l}</span>${k === 'notifikasi' && notifCount ? `<span class="count">${notifCount}</span>` : ''}</a>`).join('') : '';
+          const vis = items.filter(it => it[3] === '_approval' ? ((DB.s.settings.approval || {}).enabled || DB.s.approvals.length > 0) : (!it[3] || Auth.can(it[3])));
+          return vis.length ? `<div class="nav-group">${g}</div>` + vis.map(([k, l, ic]) => `<a href="#/${k}" class="${k === name ? 'active' : ''}" title="${l}">${icon(ic)}<span>${l}</span>${k === 'notifikasi' && notifCount ? `<span class="count">${notifCount}</span>` : ''}${k === 'persetujuan' && apCount ? `<span class="count">${apCount}</span>` : ''}</a>`).join('') : '';
         }).join('')}</nav>
         <div class="side-user"><a href="#/profil" class="avatar" title="Profil & kata sandi">${U.initials(u.name)}</a><div class="meta"><b>${U.esc(u.name)}</b><small>${U.esc(Auth.role().name)}</small></div>
           <button class="btn ghost icon-btn" id="logout-btn" title="Keluar" aria-label="Keluar">${icon('logout', 18)}</button></div></aside>

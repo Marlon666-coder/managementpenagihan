@@ -185,6 +185,17 @@ const Seed = (() => {
     const late = Calc.agingTable().find(a => a.d60 + a.d90 + a.d90p > 0);
     if (late) Svc.createDunning({ customerId: late.customerId, date: ago(1), level: 'Surat Penagihan I', deadline: U.addDays(T, 7), note: '', onlyOverdue: true });
 
+    // ----- Mutasi bank contoh (rekonsiliasi) -----
+    const acc = DB.s.bankAccounts.find(b => b.primary && !b.cash) || DB.s.bankAccounts.find(b => !b.cash);
+    if (acc) {
+      const recent = DB.s.payments.filter(p => p.status !== 'batal' && p.bankAccountId === acc.id && p.date >= ago(40)).sort(U.by('date'));
+      const rows = recent.slice(0, Math.max(0, recent.length - 2)).map(p => ({ date: p.date, desc: `TRSF E-BANKING CR ${Svc.custName(p.customerId).toUpperCase()}`, amount: p.amount }));
+      rows.push({ date: ago(3), desc: 'TRSF E-BANKING CR DINAS KOMINFO KAB MALINAU', amount: 7250000 }, { date: ago(20), desc: 'BUNGA JASA GIRO', amount: 48210 }, { date: ago(12), desc: 'BIAYA ADM', amount: -15000 });
+      if (rows.length > 3) Svc.importStatement(acc.id, rows, 'contoh-mutasi.csv');
+    }
+    // ----- Persetujuan direktur (contoh) -----
+    DB.s.settings.approval = { enabled: true, invoiceLimit: 100000000, discountPct: 15, cancel: true };
+
     DB.s.notifLog = DB.s.notifLog.slice(0, 8);
     DB.s.auditLogs = [];
     DB.log('Sistem', 'Database', '', 'Database dibuat dengan data simulasi CV. METHA');

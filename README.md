@@ -54,6 +54,15 @@ Data disimpan di **Supabase** (PostgreSQL, paket gratis), aplikasi tetap di **Gi
    - `BACKUP_PASSPHRASE`: kata sandi panjang buatan sendiri untuk mengenkripsi cadangan. **Simpan juga di tempat aman.**
 
    Uji sekali lewat *Actions → Cadangan database harian → Run workflow*.
+8. **(Opsional) Email pengingat otomatis — gratis lewat Brevo.**
+   - Daftar di [brevo.com](https://www.brevo.com) (paket Free, ±300 email/hari). Di *Senders, Domains & Dedicated IPs → Senders* tambahkan dan **verifikasi** alamat email pengirim (boleh Gmail perusahaan).
+   - Buat kunci API di *SMTP & API → API Keys → Generate a new API key* (diawali `xkeysib-`).
+   - Di Supabase *SQL Editor*, jalankan seluruh isi [`supabase/email.sql`](supabase/email.sql) sampai muncul *"Email METHA siap"*.
+   - Di aplikasi: **Pengaturan → Email otomatis** → tempel kunci API → isi email pengirim → centang *Aktifkan* dan *Kirim pengingat otomatis* → **Kirim email uji**.
+   - Kunci API tersimpan terenkripsi di Supabase Vault dan tidak pernah dikirim ke browser.
+
+### Memperbarui server setelah aplikasi diperbarui
+Bila ada versi baru yang menambah fitur server (mis. persetujuan direktur, rekonsiliasi bank), jalankan ulang **seluruh isi `supabase/schema.sql`** di SQL Editor, lalu (jika memakai email) **`supabase/email.sql`**. Keduanya aman dijalankan berulang dan tidak menghapus data.
 
 ### Memindahkan data dari mode folder/demo
 Di mode lama, buka **Cadangan Database → Unduh cadangan**. Lalu di mode online, buka **Cadangan Database → Pulihkan data** dan pilih berkas tersebut. Akun pengguna tidak ikut dipindah; buat ulang di Manajemen Pengguna.
@@ -76,7 +85,8 @@ delete from auth.mfa_factors where user_id = (select id from auth.users where em
 ### Batasan paket gratis
 - **Berhenti sementara saat tidak dipakai.** Proyek Supabase gratis dijeda bila tidak dipakai 1 minggu. Cadangan harian ikut mengakses database setiap malam, jadi biasanya tetap aktif. Bila terjeda, cukup klik *Restore* di dashboard Supabase.
 - **Kapasitas gratis**: database 500 MB dan penyimpanan lampiran 1 GB.
-- **WhatsApp otomatis** dan **integrasi API bank** tetap memerlukan layanan berbayar. WhatsApp dikirim dengan satu klik (pesan siap kirim).
+- **Email**: paket gratis Brevo ±300 email/hari; aplikasi berhenti mengirim di 280/24 jam.
+- **WhatsApp otomatis** dan **integrasi API bank langsung** tetap memerlukan layanan berbayar. WhatsApp dikirim dengan satu klik (pesan siap kirim); mutasi bank diimpor dari berkas Excel/CSV internet banking.
 
 ---
 
@@ -171,6 +181,9 @@ python -m http.server 8000   # lalu buka http://localhost:8000
 | 19 | Riwayat Aktivitas | Jejak audit semua aktivitas & perubahan transaksi (nilai lama → baru) |
 | 20 | Pengaturan | Identitas perusahaan, logo, tanda tangan, stempel, beberapa rekening bank, pajak, format nomor dokumen & pengulangannya, warna dokumen, tema terang/gelap, keluar otomatis |
 | + | Impor Excel | Template & impor pelanggan, barang/jasa, saldo awal dengan validasi dan pratinjau |
+| + | Persetujuan Direktur | Faktur di atas batas nilai/diskon dan pembatalan faktur/pembayaran diajukan staf, lalu disetujui atau ditolak direktur. Aturan yang sama ditegakkan di server |
+| + | Rekonsiliasi Bank | Impor mutasi rekening Excel/CSV (BCA, Mandiri, BRI, BNI, dll.), pencocokan otomatis dengan pembayaran, catat pembayaran langsung dari mutasi, daftar pembayaran yang tidak ada di mutasi |
+| + | Email otomatis | Pengingat jatuh tempo (H-7 s.d. H+30) terkirim otomatis setiap pukul 08.00 WITA, kirim tagihan dari halaman faktur, riwayat & status pengiriman (mode online + Brevo) |
 | 21 | Cadangan Database | Unduh cadangan (checksum SHA-256), **uji pemulihan**, pulihkan, cadangan otomatis harian (5 terakhir) |
 
 **Penomoran otomatis**: `INV/METHA/2026/12/00001`, `KWT/…`, `SPH/…`, `SP/…`, `BYR/…`, `KTR/…`. Nomor yang pernah terbit tidak pernah dipakai ulang, walaupun dokumennya dibatalkan. Format dan periode pengulangan diatur administrator.

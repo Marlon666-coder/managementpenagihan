@@ -125,15 +125,54 @@ begin
   v_cost := public.has_perm('cost.view');
   select coalesce(jsonb_object_agg(coll, arr), '{}'::jsonb) into st from (
     select coll, jsonb_agg(case when coll = 'products' and not v_cost then doc - 'cost' else doc end) arr
-    from public.records where coll not in ('settings', 'roles', 'kv', 'invites', 'auditLogs', 'notifLog') group by coll) x;
+    from public.records where coll not in ('settings', 'roles', 'kv', 'invites', 'auditLogs', 'notifLog', 'emailLog') group by coll) x;
   st := st || jsonb_build_object(
     'settings', (select doc from public.records where coll = 'settings' and id = 'main'),
     'roles', coalesce((select jsonb_object_agg(id, doc) from public.records where coll = 'roles'), '{}'::jsonb),
     'invites', case when public.has_perm('user.manage') then coalesce((select jsonb_agg(doc) from public.records where coll = 'invites'), '[]'::jsonb) else '[]'::jsonb end,
     'auditLogs', coalesce((select jsonb_agg(doc order by doc->>'at' desc) from (select doc from public.records where coll = 'auditLogs' order by doc->>'at' desc limit 3000) a), '[]'::jsonb),
-    'notifLog', coalesce((select jsonb_agg(doc order by doc->>'at' desc) from (select doc from public.records where coll = 'notifLog' order by doc->>'at' desc limit 60) a), '[]'::jsonb));
+    'notifLog', coalesce((select jsonb_agg(doc order by doc->>'at' desc) from (select doc from public.records where coll = 'notifLog' order by doc->>'at' desc limit 60) a), '[]'::jsonb),
+    'emailLog', coalesce((select jsonb_agg(doc order by doc->>'at' desc) from (select doc from public.records where coll = 'emailLog' order by doc->>'at' desc limit 300) a), '[]'::jsonb));
   st := st || coalesce((select jsonb_object_agg(id, doc->'v') from public.records where coll = 'kv'), '{}'::jsonb);
   return jsonb_build_object('version', (select version from public.meta where k = 'main'), 'uid', auth.uid(), 'state', st);
+end $$;
+
+-- ---------- Persetujuan direktur ----------
+create or replace function public.ap_cfg() returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce((select doc->'approval' from public.records where coll = 'settings' and id = 'main'), '{}'::jsonb)
+$$;
+
+-- Persentase potongan (potongan baris + potongan faktur) terhadap nilai kotor — identik dengan aplikasi
+create or replace function public.disc_pct(d jsonb) returns numeric language plpgsql immutable as $$
+declare it jsonb; g numeric; disc numeric; gross numeric := 0; sub numeric := 0; gd numeric;
+begin
+  for it in select * from jsonb_array_elements(coalesce(d->'items', '[]'::jsonb)) loop
+    g := round(public.num(it->'qty') * public.num(it->'price'));
+    if it->>'discType' = '%' then disc := round(g * public.num(it->'disc') / 100); else disc := round(public.num(it->'disc')); end if;
+    gross := gross + g; sub := sub + g - least(disc, g);
+  end loop;
+  if gross = 0 then return 0; end if;
+  if d->>'discType' = '%' then gd := round(sub * public.num(d->'disc') / 100); else gd := round(public.num(d->'disc')); end if;
+  return ((gross - sub) + gd) / gross * 100;
+end $$;
+
+create or replace function public.ap_issue_check(nd jsonb) returns void language plpgsql stable security definer set search_path = public as $$
+declare c jsonb := public.ap_cfg(); lim numeric;
+begin
+  if not coalesce((c->>'enabled')::boolean, false) or public.has_perm('approve') then return; end if;
+  lim := public.num(c->'invoiceLimit');
+  if lim > 0 and public.calc_total(nd) >= lim then
+    raise exception 'Faktur senilai % memerlukan persetujuan direktur', public.calc_total(nd); end if;
+  if coalesce(c->>'discountPct', '') <> '' and public.disc_pct(nd) > public.num(c->'discountPct') + 0.0000001 then
+    raise exception 'Faktur dengan diskon di atas % persen memerlukan persetujuan direktur', public.num(c->'discountPct'); end if;
+end $$;
+
+create or replace function public.ap_cancel_check() returns void language plpgsql stable security definer set search_path = public as $$
+declare c jsonb := public.ap_cfg();
+begin
+  if coalesce((c->>'enabled')::boolean, false) and coalesce((c->>'cancel')::boolean, false) and not public.has_perm('approve') then
+    raise exception 'Pembatalan transaksi memerlukan persetujuan direktur'; end if;
+  if not (public.has_perm('trx.cancel') or public.has_perm('approve')) then raise exception 'Anda tidak memiliki hak akses (trx.cancel)'; end if;
 end $$;
 
 -- ---------- Aturan per koleksi ----------
@@ -171,19 +210,19 @@ begin
   when 'invoices' then
     if od is null then
       if nd->>'status' = 'draf' then perform public.need('invoice.draft');
-      elsif nd->>'status' = 'terbit' then perform public.need('invoice.issue');
+      elsif nd->>'status' = 'terbit' then perform public.need('invoice.issue'); perform public.ap_issue_check(nd);
       else raise exception 'Status faktur baru tidak valid'; end if;
     elsif od->>'status' = 'draf' then
       if nd is null then perform public.need('invoice.draft');
       elsif nd->>'status' = 'draf' then perform public.need('invoice.draft');
-      elsif nd->>'status' = 'terbit' then perform public.need('invoice.issue');
+      elsif nd->>'status' = 'terbit' then perform public.need('invoice.issue'); perform public.ap_issue_check(nd);
       else raise exception 'Perubahan status faktur tidak valid'; end if;
     elsif od->>'status' = 'terbit' then
       if nd is null then raise exception 'Faktur yang sudah terbit tidak dapat dihapus'; end if;
       if not (nd->>'status' = 'batal' and public.same_except(od, nd, cancel_keys)) then
         raise exception 'Faktur % sudah terbit dan tidak dapat diubah. Gunakan pembatalan atau nota koreksi.', od->>'no';
       end if;
-      perform public.need('trx.cancel');
+      perform public.ap_cancel_check();
     else raise exception 'Faktur yang dibatalkan tidak dapat diubah'; end if;
     if nd is not null and nd->>'status' = 'terbit' and coalesce(nd->>'no', '') = '' then raise exception 'Faktur terbit wajib bernomor'; end if;
     if nd is not null and od is not null and od->>'no' is not null and nd->>'no' is distinct from od->>'no' then raise exception 'Nomor faktur tidak boleh diubah'; end if;
@@ -192,7 +231,7 @@ begin
     if od is null then
       perform public.need('payment.record');
       if nd->>'status' <> 'valid' or public.num(nd->'amount') <= 0 then raise exception 'Data pembayaran tidak valid'; end if;
-    elsif od->>'status' = 'valid' and nd->>'status' = 'batal' and public.same_except(od, nd, cancel_keys) then perform public.need('trx.cancel');
+    elsif od->>'status' = 'valid' and nd->>'status' = 'batal' and public.same_except(od, nd, cancel_keys) then perform public.ap_cancel_check();
     elsif od = nd then null;
     else raise exception 'Pembayaran yang sudah dicatat tidak dapat diubah. Gunakan koreksi pembayaran.'; end if;
   when 'allocations' then
@@ -202,7 +241,7 @@ begin
   when 'receipts' then
     if nd is null then raise exception 'Kwitansi tidak dapat dihapus'; end if;
     if od is null then perform public.need('payment.record');
-    elsif od->>'status' = 'valid' and nd->>'status' = 'batal' and public.same_except(od, nd, array['status']) then perform public.need('trx.cancel');
+    elsif od->>'status' = 'valid' and nd->>'status' = 'batal' and public.same_except(od, nd, array['status']) then perform public.ap_cancel_check();
     else raise exception 'Kwitansi tidak dapat diubah'; end if;
   when 'openingBalances' then
     if nd is null then raise exception 'Saldo awal tidak dapat dihapus, gunakan pembatalan'; end if;
@@ -216,6 +255,21 @@ begin
     if od is not null or nd is null then raise exception 'Riwayat aktivitas tidak dapat diubah atau dihapus'; end if;
     if nd->>'user' not in (v_me->>'username', 'sistem') then raise exception 'Riwayat aktivitas harus atas nama pengguna yang masuk'; end if;
   when 'notifLog' then if od is not null then raise exception 'Log notifikasi tidak dapat diubah'; end if;
+  when 'emailLog' then raise exception 'Log email hanya dicatat oleh server';
+  when 'approvals' then
+    if nd is null then raise exception 'Data persetujuan tidak dapat dihapus'; end if;
+    if od is null then
+      if nd->>'status' <> 'menunggu' or nd->>'requestedBy' is distinct from v_me->>'username' then raise exception 'Permintaan persetujuan tidak valid'; end if;
+      if not (public.has_perm('invoice.issue') or public.has_perm('payment.record') or public.has_perm('trx.cancel')) then raise exception 'Anda tidak memiliki hak akses mengajukan persetujuan'; end if;
+    elsif od->>'status' = 'menunggu' and nd->>'status' in ('disetujui', 'ditolak')
+      and public.same_except(od, nd, array['status', 'decidedBy', 'decidedName', 'decidedAt', 'decisionNote', 'refNo']) then perform public.need('approve');
+    elsif od->>'status' = 'menunggu' and nd->>'status' = 'ditarik' and od->>'requestedBy' = v_me->>'username'
+      and public.same_except(od, nd, array['status', 'decidedBy', 'decidedAt']) then null;
+    else raise exception 'Permintaan persetujuan yang sudah diproses tidak dapat diubah'; end if;
+  when 'bankStatements' then
+    if not (public.has_perm('payment.record') or public.has_perm('trx.cancel') or public.has_perm('approve')) then raise exception 'Anda tidak memiliki hak akses (payment.record)'; end if;
+    if od is not null and nd is not null and not public.same_except(od, nd, array['status', 'paymentId', 'matchedBy', 'matchedAt', 'note']) then
+      raise exception 'Isi mutasi bank tidak dapat diubah'; end if;
   when 'users' then
     if nd is null or od is null then raise exception 'Akun dibuat/dihapus melalui menu Manajemen Pengguna'; end if;
     if i = auth.uid()::text and public.same_except(od, nd, array['lastLogin', 'pwChangedAt']) then null;
@@ -296,6 +350,14 @@ begin
     from public.records p where p.coll = 'payments' and p.doc->>'status' <> 'batal' group by 1) u
   where unalloc - coalesce((select sum(public.num(f.doc->'amount')) from public.records f where f.coll = 'refunds' and f.doc->>'customerId' = u.cust and coalesce(f.doc->>'status', 'valid') <> 'batal'), 0) < 0 limit 1;
   if found then raise exception 'Saldo kredit pelanggan tidak boleh negatif'; end if;
+
+  -- rekonsiliasi bank: satu pembayaran hanya untuk satu baris mutasi, nominal sama, pembayaran masih berlaku
+  select doc->>'paymentId' pid into r from public.records where coll = 'bankStatements' and coalesce(doc->>'paymentId', '') <> '' group by 1 having count(*) > 1 limit 1;
+  if found then raise exception 'Satu pembayaran dicocokkan ke lebih dari satu baris mutasi bank'; end if;
+  select l.id into r from public.records l left join public.records p on p.coll = 'payments' and p.id = l.doc->>'paymentId'
+    where l.coll = 'bankStatements' and coalesce(l.doc->>'paymentId', '') <> ''
+      and (p.id is null or p.doc->>'status' = 'batal' or public.num(p.doc->'amount') <> public.num(l.doc->'amount')) limit 1;
+  if found then raise exception 'Pencocokan mutasi bank tidak valid (pembayaran batal/tidak ada/nominal berbeda)'; end if;
 end $$;
 
 -- ---------- Simpan perubahan (satu transaksi, terkunci, tervalidasi) ----------
@@ -370,7 +432,7 @@ begin
   insert into public.records (coll, id, doc) values ('settings', 'main', p_state->'settings');
   for kk, v in select * from jsonb_each(coalesce(p_state->'roles', '{}'::jsonb)) loop insert into public.records (coll, id, doc) values ('roles', kk, v); end loop;
   foreach kk in array array['bankAccounts', 'customers', 'categories', 'products', 'contracts', 'quotations', 'invoices', 'payments', 'allocations', 'receipts',
-    'openingBalances', 'creditNotes', 'refunds', 'expenses', 'recurring', 'dunning', 'auditLogs', 'notifLog'] loop
+    'openingBalances', 'creditNotes', 'refunds', 'expenses', 'recurring', 'dunning', 'auditLogs', 'notifLog', 'approvals', 'bankStatements', 'emailLog'] loop
     for e in select * from jsonb_array_elements(coalesce(p_state->kk, '[]'::jsonb)) loop
       insert into public.records (coll, id, doc) values (kk, e->>'id', e) on conflict (coll, id) do update set doc = excluded.doc;
     end loop;
@@ -454,6 +516,12 @@ revoke execute on all functions in schema public from public, anon, authenticate
 grant execute on function public.app_status(), public.username_email(text), public.portal_view(text) to anon, authenticated;
 grant execute on function public.state_version(), public.load_state(), public.commit(bigint, jsonb, text), public.init_db(jsonb), public.replace_state(jsonb, text),
   public.admin_set_password(uuid, text), public.admin_reset_mfa(uuid), public.user_mfa_list() to authenticated;
+-- Fungsi email (dari email.sql) tetap bisa dipakai bila schema.sql dijalankan ulang
+do $$ begin
+  if to_regprocedure('public.email_send(text,jsonb,text)') is not null then
+    grant execute on function public.email_send(text, jsonb, text), public.email_test(text), public.email_set_key(text), public.email_status() to authenticated;
+  end if;
+end $$;
 
 -- ---------- Penyimpanan lampiran (Supabase Storage, privat) ----------
 insert into storage.buckets (id, name, public, file_size_limit) values ('lampiran', 'lampiran', false, 5242880) on conflict (id) do nothing;
@@ -462,6 +530,12 @@ drop policy if exists "metha lampiran unggah" on storage.objects;
 create policy "metha lampiran baca" on storage.objects for select to authenticated using (bucket_id = 'lampiran' and public.is_active_user());
 create policy "metha lampiran unggah" on storage.objects for insert to authenticated with check (bucket_id = 'lampiran' and public.is_active_user());
 grant execute on function public.is_active_user() to authenticated;
+
+-- ---------- Pembaruan data lama (aman dijalankan berulang) ----------
+-- Hak "approve" (persetujuan direktur) untuk peran Administrator & Direktur
+update public.records set doc = jsonb_set(doc, '{perms,approve}', 'true'::jsonb)
+  where coll = 'roles' and id in ('admin', 'direktur') and not coalesce(doc->'perms' ? 'approve', false);
+update public.meta set version = version + 1 where k = 'main';
 
 -- Selesai. Database siap dipakai.
 select 'Skrip METHA berhasil dijalankan' as hasil;

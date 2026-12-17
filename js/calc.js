@@ -71,6 +71,7 @@ const Calc = (() => {
   const badge = (st, extra = '') => `<span class="badge ${STATUS[st][1]}">${STATUS[st][0]}${extra}</span>`;
   function invoiceBadge(i) {
     const st = invoiceStatus(i);
+    if (st === 'draf' && (s().approvals || []).some(a => a.refId === i.id && a.status === 'menunggu')) return '<span class="badge b-belum">Menunggu persetujuan</span>';
     const extra = st === 'lewat' && recInv(i).paid > 0 ? ' · sebagian' : '';
     return badge(st, extra);
   }

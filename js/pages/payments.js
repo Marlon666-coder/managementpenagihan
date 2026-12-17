@@ -12,13 +12,13 @@
       body: `<form class="form-grid g3" id="pf">
         <div class="field" style="grid-column:span 2"><label>Pelanggan <span class="req">*</span></label><select class="input" name="customerId" id="pc">${UI.custOptions(pre.customerId)}</select></div>
         <div class="field"><label>Nomor pembayaran</label><input class="input" value="${e(DB.previewNo('BYR', U.today()))} (otomatis)" readonly></div>
-        <div class="field"><label>Tanggal pembayaran <span class="req">*</span></label><input class="input" type="date" name="date" value="${U.today()}" max="${U.today()}"></div>
-        <div class="field"><label>Nominal diterima (Rp) <span class="req">*</span></label><input class="input" name="amount" id="pa" data-money value="0" style="font-size:16px;font-weight:700"></div>
+        <div class="field"><label>Tanggal pembayaran <span class="req">*</span></label><input class="input" type="date" name="date" value="${e(pre.date || U.today())}" max="${U.today()}"></div>
+        <div class="field"><label>Nominal diterima (Rp) <span class="req">*</span></label><input class="input" name="amount" id="pa" data-money value="${U.toInt(pre.amount) || 0}" style="font-size:16px;font-weight:700"></div>
         <div class="field"><label>Metode pembayaran</label><select class="input" name="method" id="pm">${U.opt(METHODS, 'Transfer')}</select></div>
-        <div class="field"><label>Rekening penerima</label><select class="input" name="bankAccountId" id="pb">${UI.bankOptions((DB.s.bankAccounts.find(b => b.primary) || {}).id)}</select></div>
-        <div class="field"><label>Nomor referensi bank</label><input class="input" name="ref" placeholder="No. transaksi / SP2D"></div>
+        <div class="field"><label>Rekening penerima</label><select class="input" name="bankAccountId" id="pb">${UI.bankOptions(pre.bankAccountId || (DB.s.bankAccounts.find(b => b.primary) || {}).id)}</select></div>
+        <div class="field"><label>Nomor referensi bank</label><input class="input" name="ref" placeholder="No. transaksi / SP2D" value="${e(pre.ref || '')}"></div>
         <div class="field"><label>Bukti pembayaran (foto/PDF, maks. 2 MB)</label><input class="input" type="file" id="pp" accept="image/*,.pdf"></div>
-        <div class="field full"><label>Catatan</label><input class="input" name="note"></div></form>
+        <div class="field full"><label>Catatan</label><input class="input" name="note" value="${e(pre.note || '')}"></div></form>
         <div style="margin-top:18px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0;font-size:15px">Alokasi ke faktur / piutang</h3><span class="hint">Satu pembayaran dapat dialokasikan ke beberapa faktur. Sisa yang tidak dialokasikan menjadi saldo kredit (uang muka/kelebihan bayar).</span>
           <button class="btn sm" type="button" id="auto" style="margin-left:auto">Alokasi otomatis (terlama dulu)</button><button class="btn sm" type="button" id="clr">Kosongkan</button></div>
         <div id="al" style="margin-top:8px"></div><div id="alsum" class="summary-box" style="margin-top:12px"></div>`,
@@ -63,6 +63,7 @@
         if (left > 0 && !(await U.confirm(`${U.rp(left)} tidak dialokasikan ke faktur dan akan dicatat sebagai <b>saldo kredit</b> pelanggan (uang muka/kelebihan bayar). Lanjutkan?`))) return false;
         const p = Svc.recordPayment(d);
         U.toast(`Pembayaran ${p.no} tersimpan — kwitansi dibuat otomatis`, 'ok');
+        if (pre.onSaved) return pre.onSaved(p);
         setTimeout(() => { App.go('#/pembayaran/' + p.id); }, 50);
       } }],
     });
@@ -120,7 +121,8 @@
     const bank = DB.get('bankAccounts', p.bankAccountId);
     const left = Calc.unallocated(p);
     el.innerHTML = `${UI.head(p.no, `${p.status === 'batal' ? Calc.badge('batal') : UI.pill(p.kind, 'b-lunas')} &nbsp; ${e(Svc.custName(p.customerId))}`,
-      `<a class="btn" href="#/pembayaran">← Daftar</a><button class="btn primary" id="kw">Kwitansi ${k ? e(k.no) : ''}</button>${p.status !== 'batal' && Auth.can('trx.cancel') ? '<button class="btn danger" id="cx">Koreksi / batalkan</button>' : ''}`)}
+      `<a class="btn" href="#/pembayaran">← Daftar</a><button class="btn primary" id="kw">Kwitansi ${k ? e(k.no) : ''}</button>${p.status !== 'batal' && !Svc.pendingFor(id) ? (Svc.canRequestCancel('batal_bayar') ? '<button class="btn danger" id="rq">Ajukan pembatalan</button>' : Auth.can('trx.cancel') ? '<button class="btn danger" id="cx">Koreksi / batalkan</button>' : '') : ''}`)}
+      ${Pages._approval.box(id)}
       ${p.status === 'batal' ? `<div class="alert danger">Pembayaran dibatalkan ${U.fmtDT(p.cancelledAt)} oleh ${e(p.cancelledBy)}. Alasan: ${e(p.cancelReason)}. Alokasinya tidak lagi dihitung dan kwitansi dinyatakan batal.</div>` : ''}
       <div class="grid g2" style="align-items:start"><div class="card"><div class="card-b"><div class="form-grid">
         ${[['Pelanggan', `<a href="#/pelanggan/${p.customerId}">${e(Svc.custName(p.customerId))}</a>`], ['Tanggal', U.d(p.date)], ['Nominal', `<span style="font-size:20px">${U.rp(p.amount)}</span>`], ['Terbilang', `<i>${e(U.terbilang(p.amount))}</i>`], ['Metode', e(p.method)], ['Rekening penerima', bank ? e(bank.cash ? bank.bank : `${bank.bank} ${bank.number}`) : '-'], ['No. referensi', e(p.ref || '-')], ['Petugas penerima', e(p.receivedBy)], ['Kwitansi', k ? e(k.no) : '-'], ['Catatan', e(p.note || '-')]]
@@ -134,6 +136,8 @@
     U.$('#kw').onclick = () => Docs.receipt(p);
     const pr = U.$('#pr'); if (pr) pr.onclick = () => U.openAttachment(p.proof);
     const uc = U.$('#uc'); if (uc) uc.onclick = () => creditForm(p.customerId);
+    Pages._approval.bind(el);
+    const rq = U.$('#rq'); if (rq) rq.onclick = async () => { const why = await UI.ask(`Alasan pembatalan pembayaran ${e(p.no)} (akan dibaca direktur)`); if (!why) return; try { Svc.requestApproval('batal_bayar', id, why); U.toast('Permintaan pembatalan dikirim ke direktur', 'ok'); App.render(); } catch (err) { U.toast(err.message, 'err'); } };
     const cx = U.$('#cx'); if (cx) cx.onclick = async () => {
       const why = await UI.ask(`Alasan koreksi/pembatalan pembayaran ${e(p.no)} (mis. salah input nominal). Setelah dibatalkan, catat ulang pembayaran yang benar.`);
       if (!why) return;

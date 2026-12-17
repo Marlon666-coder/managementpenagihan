@@ -166,7 +166,15 @@ const Cloud = (() => {
   const mfaUsers = () => rpc('user_mfa_list');
   const portal = (token) => rpc('portal_view', { p_token: token });
 
+  // ---------- Email (Brevo lewat server; lihat supabase/email.sql) ----------
+  const emailStatus = () => rpc('email_status');
+  const emailSetKey = (k) => rpc('email_set_key', { p_key: k });
+  // Sesudah kirim: muat ulang data tanpa menggambar ulang halaman (agar modal/form tidak hilang)
+  const quietReload = async () => { try { const { state } = await load(); DB.setCloudState(state); } catch { /* */ } };
+  const emailTest = async (to) => { await flush(); const r = await rpc('email_test', { p_to: to }); await quietReload(); return r; };
+  const emailSend = async (customerId, targets, kind) => { await flush(); const r = await rpc('email_send', { p_customer: customerId, p_targets: targets || [], p_kind: kind || 'pengingat' }); await quietReload(); return r; };
+
   return { config, configured, saveConfig, clearConfig, client, appStatus, session, signIn, mfaVerify, signUp, signOut, changeOwnPassword, mfaEnroll, mfaConfirm, mfaFactors, mfaDisable,
-    load, initDb, replaceState, diff, enqueue, flush, idle, reload, poll, upload, signedUrl, setPassword, resetMfa, mfaUsers, portal,
+    load, initDb, replaceState, diff, enqueue, flush, idle, reload, poll, upload, signedUrl, setPassword, resetMfa, mfaUsers, portal, emailStatus, emailSetKey, emailTest, emailSend, quietReload,
     onStatus: (f) => listeners.push(f), get status() { return status; }, get version() { return version; } };
 })();
