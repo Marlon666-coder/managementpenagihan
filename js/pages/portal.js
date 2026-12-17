@@ -17,7 +17,7 @@ Pages.portal = {
     const co = d.company || {};
     const waText = `Halo ${co.name || ''}, saya ${d.customer.pic || d.customer.name} (${d.customer.code}). Saya ingin konfirmasi pembayaran tagihan.`;
     el.innerHTML = `
-      <div style="display:flex;align-items:center;gap:12px;margin:18px 0 16px"><div class="brand-mark"><div class="logo">${co.logo ? `<img src="${co.logo}" alt="">` : 'M'}</div><div style="color:var(--ink)">${e(co.name || '')}</div></div><span class="muted small" style="margin-left:auto">Per ${U.dLong(T)}</span></div>
+      <div style="display:flex;align-items:center;gap:12px;margin:18px 0 16px"><div class="brand-mark"><div class="logo has-img">${U.logoImg(co.logo)}</div><div style="color:var(--ink)">${e(co.name || '')}</div></div><span class="muted small" style="margin-left:auto">Per ${U.dLong(T)}</span></div>
       <section class="hero"><div class="hello">Halo, ${e(d.customer.pic || d.customer.name)}</div>
         <p class="sentence">${owed ? `Total tagihan Anda yang belum dibayar <b data-count="${owed}">${U.rp(owed)}</b> dari ${open.length} faktur.${late ? ` <span class="late">${U.rp(late)}</span> sudah lewat jatuh tempo.` : ''}` : '<span class="okc">Terima kasih, semua tagihan Anda sudah lunas.</span>'}</p>
         <div class="aging-legend"><span>${e(d.customer.name)} · ${e(d.customer.code)}</span></div></section>

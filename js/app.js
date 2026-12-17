@@ -325,7 +325,7 @@ const App = (() => {
       ['#/pengeluaran?baru=1', 'Pengeluaran', 'Biaya operasional', 'out', 'expense.record'],
     ].filter(x => Auth.can(x[4]));
     root.innerHTML = `<div class="app ${mini ? 'mini' : ''}">
-      <aside class="sidebar" aria-label="Menu utama"><div class="brand"><div class="brand-mark"><div class="logo">${co.logo ? `<img src="${co.logo}" alt="">` : 'M'}</div><div>${U.esc(co.name)}<small>Manajemen Penagihan</small></div></div>
+      <aside class="sidebar" aria-label="Menu utama"><div class="brand"><div class="brand-mark"><div class="logo has-img">${U.logoImg(co.logo)}</div><div>${U.esc(co.name)}<small>Manajemen Penagihan</small></div></div>
           <button class="collapse-btn" id="mini-btn" title="${mini ? 'Lebarkan menu' : 'Ciutkan menu'}" aria-label="Ciutkan menu">${icon(mini ? 'menu' : 'chev', 18)}</button></div>
         <nav class="nav">${MENU.map(([g, items]) => {
           const vis = items.filter(it => !it[3] || Auth.can(it[3]));
@@ -380,7 +380,7 @@ const App = (() => {
     const co = DB.s.settings.company;
     root.innerHTML = `<div class="login-wrap">
       <section class="login-hero">
-        <div class="brand-mark"><div class="logo">${co.logo ? `<img src="${co.logo}" alt="">` : 'M'}</div><div>${U.esc(co.name)}</div></div>
+        <div class="brand-mark"><div class="logo has-img">${U.logoImg(co.logo)}</div><div>${U.esc(co.name)}</div></div>
         <div><h1>Sistem manajemen penagihan</h1>
         <p>Faktur, pembayaran, dan utang pelanggan tercatat di satu tempat. Setiap rupiah bisa ditelusuri asalnya.</p></div>
         <p class="small" style="color:#8597b3">© ${new Date().getFullYear()} ${U.esc(co.name)}, zona waktu WITA</p>
@@ -486,7 +486,7 @@ const App = (() => {
   }
 
   async function renderCloudLogin(root) {
-    root.innerHTML = `<div class="login-wrap"><section class="login-hero"><div class="brand-mark"><div class="logo">M</div><div id="cl-co">CV. METHA</div></div>
+    root.innerHTML = `<div class="login-wrap"><section class="login-hero"><div class="brand-mark"><div class="logo has-img">${U.logoImg()}</div><div id="cl-co">CV. METHA</div></div>
       <div><h1>Sistem manajemen penagihan</h1><p>Mode online: data tersimpan aman di server dan bisa dibuka dari laptop maupun HP oleh beberapa pengguna sekaligus.</p></div>
       <p class="small" style="color:#8597b3">Tersambung ke Supabase</p></section><section class="login-panel"><div class="login-card" id="cl-card"><p class="muted">Menghubungkan ke server…</p></div></section></div>`;
     const card = U.$('#cl-card');
@@ -557,7 +557,7 @@ const App = (() => {
   // ---------- Layar penyiapan database ----------
   function renderSetup(root) {
     const st = dbState;
-    const hero = `<section class="login-hero"><div class="brand-mark"><div class="logo">M</div><div>CV. METHA</div></div>
+    const hero = `<section class="login-hero"><div class="brand-mark"><div class="logo has-img">${U.logoImg()}</div><div>CV. METHA</div></div>
       <div><h1>Sistem manajemen penagihan</h1><p>Simpan data secara <b>online</b> (gratis, bisa dari HP dan banyak pengguna sekaligus) atau di <b>folder komputer</b> untuk pemakaian tanpa internet.</p></div>
       <p class="small" style="color:#8fa2bf">Faktur, pembayaran, dan piutang CV. METHA dalam satu aplikasi.</p></section>`;
     let body = '';

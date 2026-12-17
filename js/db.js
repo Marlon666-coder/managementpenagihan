@@ -42,9 +42,9 @@ const DB = (() => {
 
   const defaultSettings = () => ({
     company: {
-      name: 'CV. METHA', code: 'METHA', tagline: 'Solusi Teknologi, Jaringan & Pengadaan',
-      address: 'Jl. Jenderal Sudirman No. 88, Kel. Klandasan Ilir, Kec. Balikpapan Kota, Balikpapan, Kalimantan Timur 76113',
-      npwp: '01.234.567.8-721.000', nib: '9120001234567', phone: '(0542) 731 888', whatsapp: '0812 5500 8899',
+      name: 'CV. METHA', code: 'METHA', tagline: 'Pemborong Umum',
+      address: 'Jl. Panembahan RT. 02, Malinau Kota', city: 'Malinau',
+      npwp: '01.234.567.8-721.000', nib: '9120001234567', phone: '0553-21206', whatsapp: '0812 5500 8899',
       email: 'penagihan@metha.co.id', website: 'www.metha.co.id', director: 'Ir. Methaniel Sambo', directorTitle: 'Direktur',
       logo: null, signature: null, stamp: null,
     },

@@ -31,8 +31,8 @@ const Docs = (() => {
   @media print{body{background:#fff}.page{margin:0;box-shadow:none;page-break-after:always}}
   .kop{display:flex;gap:14px;align-items:center;padding-bottom:10px;border-bottom:3px solid ${c.primary};position:relative}
   .kop:after{content:"";position:absolute;left:0;right:0;bottom:-6px;height:1.5px;background:${c.accent}}
-  .logo{width:62px;height:62px;border-radius:10px;background:${c.primary};color:${c.accent};display:flex;align-items:center;justify-content:center;font-weight:800;font-size:30px;flex:none;overflow:hidden}
-  .logo img{width:100%;height:100%;object-fit:contain;background:#fff}
+  .logo{width:96px;height:64px;display:flex;align-items:center;justify-content:center;flex:none}
+  .logo img{max-width:100%;max-height:100%;object-fit:contain}
   .co h1{margin:0;font-size:20px;color:${c.primary};letter-spacing:.5px}
   .co .tag{color:${c.accent};font-weight:700;font-size:10.5px;letter-spacing:1px;text-transform:uppercase}
   .co .ad{color:#475569;font-size:10px;line-height:1.45;margin-top:2px}
@@ -94,7 +94,7 @@ const Docs = (() => {
 
   function kop(title, no) {
     const co = DB.s.settings.company;
-    const logo = co.logo ? `<img src="${co.logo}" alt="">` : e((co.name || 'M').replace(/^CV\.?\s*/i, '').charAt(0));
+    const logo = `<img src="${co.logo || U.DEFAULT_LOGO.replace('-sm', '')}" alt="">`;
     return `<div class="kop"><div class="logo">${logo}</div>
       <div class="co"><h1>${e(co.name)}</h1><div class="tag">${e(co.tagline || '')}</div>
       <div class="ad">${e(co.address)}<br>Telp. ${e(co.phone)}${co.whatsapp ? ' · WA ' + e(co.whatsapp) : ''} · ${e(co.email)} · ${e(co.website)}<br>NPWP ${e(co.npwp)}${co.nib ? ' · NIB ' + e(co.nib) : ''}</div></div>

@@ -208,7 +208,7 @@ const Seed = (() => {
     st.categories = CATEGORIES.map((n, i) => ({ id: 'cat' + (i + 1), name: n }));
     st.expenseCategories = EXPENSE_CATS.slice();
     st.bankAccounts = [{ id: 'kas', bank: 'Kas Tunai', branch: 'Kantor', number: '-', holder: 'Kasir ' + info.companyName, active: true, cash: true }];
-    Object.assign(st.settings.company, { name: info.companyName, code: info.code || 'METHA', tagline: '', address: '', npwp: '', nib: '', phone: '', whatsapp: '', email: '', website: '', director: '', directorTitle: 'Direktur', city: '' });
+    Object.assign(st.settings.company, { name: info.companyName, code: info.code || 'METHA', tagline: 'Pemborong Umum', address: 'Jl. Panembahan RT. 02, Malinau Kota', npwp: '', nib: '', phone: '0553-21206', whatsapp: '', email: '', website: '', director: '', directorTitle: 'Direktur', city: 'Malinau' });
     st.settings.recoveryHash = info.recoveryHash; st.settings.recoveryAt = U.nowISO();
     st.settings.verifySecret = Crypto.randomSecret();
     DB.log('Sistem', 'Database', '', 'Database baru dibuat oleh ' + info.adminName);

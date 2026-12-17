@@ -353,7 +353,7 @@
       const sub = !canCheck ? 'Perangkat ini tidak terhubung ke database perusahaan, jadi keaslian tidak dapat diperiksa otomatis. Cocokkan data di bawah dengan dokumen yang Anda terima, atau hubungi kantor kami dan sebutkan nomor & kode verifikasinya.'
         : ok ? 'Kode verifikasi cocok dengan kunci rahasia perusahaan.' : 'Kode QR tidak sesuai. Dokumen mungkin telah diubah atau bukan diterbitkan oleh perusahaan.';
       return `<div class="card"><div class="card-b" style="text-align:center;padding:32px">
-        <div class="brand-mark" style="justify-content:center"><div class="logo">M</div><b>${e(co.name)}</b></div>
+        <div class="brand-mark" style="justify-content:center"><div class="logo has-img">${U.logoImg(DB.s && DB.s.settings.company.logo)}</div><b>${e(co.name)}</b></div>
         <h2 style="margin:18px 0 6px">${title}</h2><p class="muted">${sub}</p>
         ${q.no ? `<div class="summary-box" style="text-align:left;max-width:440px;margin:16px auto"><div class="r"><span>Nomor dokumen</span><b>${e(q.no)}</b></div>${q.c ? `<div class="r"><span>Pelanggan</span><b>${e(q.c)}</b></div>` : ''}<div class="r"><span>Tanggal</span><b>${U.d(q.d)}</b></div><div class="r"><span>Nilai</span><b>${U.rp(+q.t || 0)}</b></div><div class="r"><span>Kode</span><b>${e(q.h)}</b></div>
           ${local ? `<div class="r"><span>Data di sistem</span><b class="${local.status === 'batal' ? 'text-danger' : 'text-ok'}">${local.status === 'batal' ? 'Ditemukan — DIBATALKAN' : 'Ditemukan'}</b></div>` : ''}</div>` : ''}

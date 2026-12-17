@@ -77,6 +77,9 @@ const U = (() => {
       el.textContent = fmt(0); requestAnimationFrame(step);
     });
   }
+  // Logo perusahaan: logo yang diunggah di Pengaturan, atau logo bawaan CV. METHA
+  const DEFAULT_LOGO = 'assets/logo-sm.png';
+  const logoImg = (src) => `<img src="${src || DEFAULT_LOGO}" alt="Logo">`;
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
   const by = (k, dir = 1) => (a, b) => (a[k] > b[k] ? dir : a[k] < b[k] ? -dir : 0);
   const sum = (arr, f) => arr.reduce((s, x) => s + (f === undefined ? (x || 0) : typeof f === 'function' ? f(x) : x[f] || 0), 0);
@@ -194,5 +197,5 @@ const U = (() => {
   }
 
   return { TZ, esc, toInt, num, rp, rpS, fmtN, short, terbilang, today, nowISO, nowWita, fmtDT, d, dLong, BULAN, addDays, addMonths, diffDays, monthKey, monthLabel,
-    uid, by, sum, debounce, readDataURL, countUp, reduced, initials, waNumber, $, $$, toast, modal, confirm, prompt, formData, bindMoney, opt, fileToDataURL, download, openAttachment, sha256 };
+    DEFAULT_LOGO, logoImg, uid, by, sum, debounce, readDataURL, countUp, reduced, initials, waNumber, $, $$, toast, modal, confirm, prompt, formData, bindMoney, opt, fileToDataURL, download, openAttachment, sha256 };
 })();
