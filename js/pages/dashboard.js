@@ -10,11 +10,12 @@ Pages.dasbor = {
     if (f.from || f.to) { from = f.from || from; to = f.to || to; label = `${f.from ? U.d(f.from) : 'awal'} s.d. ${f.to ? U.d(f.to) : 'sekarang'}`; }
     else if (f.year) { from = `${f.year}-${f.month || '01'}-01`; to = f.month ? U.addDays(U.addMonths(from, 1), -1) : `${f.year}-12-31`; label = f.month ? `${U.BULAN[+f.month - 1]} ${f.year}` : `tahun ${f.year}`; }
     const inP = (d) => d >= from && d <= to;
+    const sc = Ops.scope(), ok = (x) => Ops.inScope(x, sc);
 
-    const invs = DB.s.invoices.filter(i => i.status === 'terbit' && inP(i.date));
-    const obs = DB.s.openingBalances.filter(o => o.status !== 'batal' && inP(o.date));
+    const invs = DB.s.invoices.filter(i => i.status === 'terbit' && inP(i.date) && ok(i));
+    const obs = DB.s.openingBalances.filter(o => o.status !== 'batal' && inP(o.date) && ok(o));
     const recs = invs.map(i => Calc.recInv(i)).concat(obs.map(o => Calc.recOB(o)));
-    const pays = DB.s.payments.filter(p => p.status !== 'batal' && inP(p.date));
+    const pays = DB.s.payments.filter(p => p.status !== 'batal' && inP(p.date) && ok(p));
     const totalTagihan = U.sum(recs, 'total');
     const diterima = U.sum(pays, 'amount');
     const piutang = U.sum(recs, 'outstanding');
@@ -29,8 +30,8 @@ Pages.dasbor = {
     let endM = (to === '9999-12-31' ? T : (to > T ? T : to)).slice(0, 7);
     if (f.year && !f.month && !f.from && !f.to) endM = `${f.year}-12` > T.slice(0, 7) ? T.slice(0, 7) : `${f.year}-12`;
     const months = []; for (let k = 11; k >= 0; k--) months.push(U.addMonths(endM + '-01', -k).slice(0, 7));
-    const billM = months.map(m => U.sum(DB.s.invoices.filter(i => i.status === 'terbit' && i.date.startsWith(m)), 'total'));
-    const payM = months.map(m => U.sum(DB.s.payments.filter(p => p.status !== 'batal' && p.date.startsWith(m)), 'amount'));
+    const billM = months.map(m => U.sum(DB.s.invoices.filter(i => i.status === 'terbit' && i.date.startsWith(m) && ok(i)), 'total'));
+    const payM = months.map(m => U.sum(DB.s.payments.filter(p => p.status !== 'batal' && p.date.startsWith(m) && ok(p)), 'amount'));
 
     const top = Calc.agingTable().slice(0, 6);
     const near = Calc.receivables(null).filter(r => r.outstanding > 0 && r.dueDate >= T && U.diffDays(r.dueDate, T) <= 14).sort(U.by('dueDate', 1)).slice(0, 7);

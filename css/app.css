@@ -500,3 +500,12 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
 .chips{display:flex;flex-direction:column;gap:6px;margin-top:2px}
 @media (max-width:640px){.ap-row{flex-direction:column;align-items:stretch}.ap-acts{justify-content:flex-start}}
 .row-acts{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;min-width:150px;max-width:230px;margin-left:auto}
+
+/* ---------- Multi perusahaan, akuntansi ---------- */
+.scope-sel{max-width:220px;height:36px;padding:4px 10px;font-size:13px}
+@media (max-width:760px){.scope-sel{max-width:140px;flex-shrink:0}}
+@media (max-width:640px){.scope-sel{display:none}}
+.acc-tbl .acc-head td{font-weight:800;color:var(--muted);letter-spacing:.02em;padding-top:14px}
+.acc-tbl .acc-sub td{font-weight:700;border-top:1px solid var(--line)}
+.acc-tbl .acc-total td{font-weight:800;background:var(--gold-soft);border-top:2px solid var(--gold)}
+.acc-tbl td:nth-child(2){white-space:pre}

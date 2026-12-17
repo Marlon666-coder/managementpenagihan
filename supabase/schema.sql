@@ -270,12 +270,53 @@ begin
     if not (public.has_perm('payment.record') or public.has_perm('trx.cancel') or public.has_perm('approve')) then raise exception 'Anda tidak memiliki hak akses (payment.record)'; end if;
     if od is not null and nd is not null and not public.same_except(od, nd, array['status', 'paymentId', 'matchedBy', 'matchedAt', 'note']) then
       raise exception 'Isi mutasi bank tidak dapat diubah'; end if;
+  -- ---------- Pembelian, utang usaha, persediaan, akuntansi, multi perusahaan ----------
+  when 'suppliers' then perform public.need('purchase.manage'); if nd is null then raise exception 'Pemasok tidak dapat dihapus, gunakan status Nonaktif'; end if;
+  when 'purchases' then
+    if od is null then
+      perform public.need('purchase.manage');
+      if nd->>'status' not in ('draf', 'diterima') then raise exception 'Status pembelian baru tidak valid'; end if;
+    elsif od->>'status' = 'draf' then
+      perform public.need('purchase.manage');
+      if nd is not null and nd->>'status' not in ('draf', 'diterima') then raise exception 'Perubahan status pembelian tidak valid'; end if;
+    elsif od->>'status' = 'diterima' then
+      if nd is null then raise exception 'Pembelian yang sudah diterima tidak dapat dihapus'; end if;
+      if not (nd->>'status' = 'batal' and public.same_except(od, nd, cancel_keys)) then raise exception 'Pembelian % sudah diterima dan tidak dapat diubah', od->>'no'; end if;
+      perform public.need('trx.cancel');
+    else raise exception 'Pembelian yang dibatalkan tidak dapat diubah'; end if;
+    if nd is not null and nd->>'status' = 'diterima' and coalesce(nd->>'no', '') = '' then raise exception 'Pembelian yang diterima wajib bernomor'; end if;
+    if nd is not null and od is not null and od->>'no' is not null and nd->>'no' is distinct from od->>'no' then raise exception 'Nomor pembelian tidak boleh diubah'; end if;
+  when 'supplierPayments' then
+    if nd is null then raise exception 'Pembayaran pemasok tidak dapat dihapus, gunakan pembatalan'; end if;
+    if od is null then
+      perform public.need('purchase.pay');
+      if nd->>'status' <> 'valid' or public.num(nd->'amount') <= 0 then raise exception 'Data pembayaran pemasok tidak valid'; end if;
+      if (select coalesce(sum(public.num(a->'amount')), 0) from jsonb_array_elements(coalesce(nd->'allocations', '[]'::jsonb)) a) <> public.num(nd->'amount') then
+        raise exception 'Nominal pembayaran pemasok harus sama dengan total alokasinya'; end if;
+    elsif od->>'status' = 'valid' and nd->>'status' = 'batal' and public.same_except(od, nd, cancel_keys) then perform public.need('trx.cancel');
+    else raise exception 'Pembayaran pemasok tidak dapat diubah. Gunakan pembatalan.'; end if;
+  when 'stockMoves' then
+    if od is not null or nd is null then raise exception 'Mutasi stok tidak dapat diubah atau dihapus'; end if;
+    if not (public.has_perm('invoice.issue') or public.has_perm('purchase.manage') or public.has_perm('stock.manage') or public.has_perm('trx.cancel') or public.has_perm('approve')) then
+      raise exception 'Anda tidak memiliki hak akses mutasi stok'; end if;
+  when 'stockAdjustments' then
+    if od is not null or nd is null then raise exception 'Penyesuaian stok tidak dapat diubah atau dihapus'; end if;
+    perform public.need('stock.manage');
+  when 'journals' then
+    if nd is null then raise exception 'Jurnal tidak dapat dihapus, gunakan pembatalan'; end if;
+    if od is null then
+      perform public.need('journal.manage');
+      if nd->>'status' <> 'valid' then raise exception 'Status jurnal tidak valid'; end if;
+    elsif od->>'status' = 'valid' and nd->>'status' = 'batal' and public.same_except(od, nd, cancel_keys) then perform public.need('trx.cancel');
+    else raise exception 'Jurnal yang sudah dicatat tidak dapat diubah. Gunakan pembatalan.'; end if;
+  when 'accounts' then perform public.need('journal.manage'); if nd is null then raise exception 'Akun tidak dapat dihapus'; end if;
+  when 'companies', 'branches' then perform public.need('settings.manage'); if nd is null then raise exception 'Data tidak dapat dihapus, gunakan status Nonaktif'; end if;
   when 'users' then
     if nd is null or od is null then raise exception 'Akun dibuat/dihapus melalui menu Manajemen Pengguna'; end if;
     if i = auth.uid()::text and public.same_except(od, nd, array['lastLogin', 'pwChangedAt']) then null;
     else
       perform public.need('user.manage');
-      if not public.same_except(od, nd, array['name', 'role', 'active', 'lastLogin', 'pwChangedAt']) then raise exception 'Kolom akun ini tidak dapat diubah'; end if;
+      if not public.same_except(od, nd, array['name', 'role', 'active', 'lastLogin', 'pwChangedAt', 'branchId']) then raise exception 'Kolom akun ini tidak dapat diubah'; end if;
       if i = auth.uid()::text and (nd->>'role' <> 'admin' or not (nd->>'active')::boolean) then raise exception 'Anda tidak dapat menonaktifkan/menurunkan akun Anda sendiri'; end if;
     end if;
   when 'invites', 'roles' then perform public.need('user.manage');
@@ -300,13 +341,34 @@ create or replace function public.check_invariants() returns void language plpgs
 declare r record;
 begin
   select n into r from (select doc->>'no' n from public.records
-    where coll in ('invoices', 'payments', 'receipts', 'quotations', 'contracts', 'dunning', 'openingBalances', 'creditNotes', 'refunds', 'expenses') and coalesce(doc->>'no', '') <> '') x
+    where coll in ('invoices', 'payments', 'receipts', 'quotations', 'contracts', 'dunning', 'openingBalances', 'creditNotes', 'refunds', 'expenses', 'purchases', 'supplierPayments', 'stockAdjustments', 'journals') and coalesce(doc->>'no', '') <> '') x
     group by n having count(*) > 1 limit 1;
   if found then raise exception 'Nomor dokumen ganda: %', r.n; end if;
 
   select coalesce(doc->>'no', doc->>'draftNo', id) n, public.calc_total(doc) t, doc->'total' s into r from public.records
     where coll = 'invoices' and public.calc_total(doc) <> public.num(doc->'total') limit 1;
   if found then raise exception 'Total faktur % tidak sesuai perhitungan server (seharusnya %)', r.n, r.t; end if;
+
+  select coalesce(doc->>'no', doc->>'draftNo', id) n, public.calc_total(doc) t into r from public.records
+    where coll = 'purchases' and public.calc_total(doc) <> public.num(doc->'total') limit 1;
+  if found then raise exception 'Total pembelian % tidak sesuai perhitungan server (seharusnya %)', r.n, r.t; end if;
+
+  -- utang usaha: pembayaran pemasok hanya untuk pembelian yang diterima, pemasok sama, tidak melebihi nilainya
+  select coalesce(pu.doc->>'no', a->>'purchaseId') n into r
+    from public.records sp cross join lateral jsonb_array_elements(coalesce(sp.doc->'allocations', '[]'::jsonb)) a
+    left join public.records pu on pu.coll = 'purchases' and pu.id = a->>'purchaseId'
+    where sp.coll = 'supplierPayments' and sp.doc->>'status' <> 'batal'
+      and (pu.id is null or pu.doc->>'status' <> 'diterima' or pu.doc->>'supplierId' <> sp.doc->>'supplierId' or public.num(a->'amount') <= 0) limit 1;
+  if found then raise exception 'Pembayaran pemasok untuk % tidak valid (pembelian batal/tidak ada/pemasok berbeda)', r.n; end if;
+  select pu.doc->>'no' n into r from public.records pu
+    where pu.coll = 'purchases' and (select coalesce(sum(public.num(a->'amount')), 0) from public.records sp cross join lateral jsonb_array_elements(coalesce(sp.doc->'allocations', '[]'::jsonb)) a
+      where sp.coll = 'supplierPayments' and sp.doc->>'status' <> 'batal' and a->>'purchaseId' = pu.id) > public.num(pu.doc->'total') limit 1;
+  if found then raise exception 'Pembayaran ke pembelian % melebihi nilainya', r.n; end if;
+
+  -- jurnal manual harus seimbang
+  select j.doc->>'no' n into r from public.records j
+    where j.coll = 'journals' and (select coalesce(sum(public.num(l->'debit')), 0) - coalesce(sum(public.num(l->'credit')), 0) from jsonb_array_elements(coalesce(j.doc->'lines', '[]'::jsonb)) l) <> 0 limit 1;
+  if found then raise exception 'Jurnal % tidak seimbang', r.n; end if;
 
   drop table if exists _al;
   create temp table _al on commit drop as
@@ -432,7 +494,8 @@ begin
   insert into public.records (coll, id, doc) values ('settings', 'main', p_state->'settings');
   for kk, v in select * from jsonb_each(coalesce(p_state->'roles', '{}'::jsonb)) loop insert into public.records (coll, id, doc) values ('roles', kk, v); end loop;
   foreach kk in array array['bankAccounts', 'customers', 'categories', 'products', 'contracts', 'quotations', 'invoices', 'payments', 'allocations', 'receipts',
-    'openingBalances', 'creditNotes', 'refunds', 'expenses', 'recurring', 'dunning', 'auditLogs', 'notifLog', 'approvals', 'bankStatements', 'emailLog'] loop
+    'openingBalances', 'creditNotes', 'refunds', 'expenses', 'recurring', 'dunning', 'auditLogs', 'notifLog', 'approvals', 'bankStatements', 'emailLog',
+    'suppliers', 'purchases', 'supplierPayments', 'stockMoves', 'stockAdjustments', 'journals', 'accounts', 'companies', 'branches'] loop
     for e in select * from jsonb_array_elements(coalesce(p_state->kk, '[]'::jsonb)) loop
       insert into public.records (coll, id, doc) values (kk, e->>'id', e) on conflict (coll, id) do update set doc = excluded.doc;
     end loop;
@@ -535,6 +598,15 @@ grant execute on function public.is_active_user() to authenticated;
 -- Hak "approve" (persetujuan direktur) untuk peran Administrator & Direktur
 update public.records set doc = jsonb_set(doc, '{perms,approve}', 'true'::jsonb)
   where coll = 'roles' and id in ('admin', 'direktur') and not coalesce(doc->'perms' ? 'approve', false);
+-- Hak pembelian, persediaan & akuntansi untuk Administrator, Direktur & Keuangan
+do $$ declare pk text; begin
+  foreach pk in array array['purchase.manage', 'purchase.pay', 'stock.manage', 'accounting.view', 'journal.manage'] loop
+    update public.records set doc = jsonb_set(doc, array['perms', pk], 'true'::jsonb)
+      where coll = 'roles' and id in ('admin', 'direktur', 'keuangan') and not coalesce(doc->'perms' ? pk, false);
+    update public.records set doc = jsonb_set(doc, array['perms', pk], 'false'::jsonb)
+      where coll = 'roles' and id not in ('admin', 'direktur', 'keuangan') and not coalesce(doc->'perms' ? pk, false);
+  end loop;
+end $$;
 update public.meta set version = version + 1 where k = 'main';
 
 -- Selesai. Database siap dipakai.

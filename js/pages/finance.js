@@ -5,8 +5,8 @@ const Reports = (() => {
   const inR = (d, f) => (!f.from || d >= f.from) && (!f.to || d <= f.to);
   const cat = (id) => (DB.s.categories.find(c => c.id === id) || {}).name || '-';
   const invCats = (i) => new Set(i.items.map(it => (DB.get('products', it.productId) || {}).categoryId).filter(Boolean));
-  const issued = (f) => DB.s.invoices.filter(i => i.status === 'terbit' && inR(i.date, f) && (!f.customerId || i.customerId === f.customerId) && (!f.categoryId || invCats(i).has(f.categoryId)) && (!f.status || Calc.invoiceStatus(i) === f.status));
-  const pays = (f) => DB.s.payments.filter(p => p.status !== 'batal' && inR(p.date, f) && (!f.customerId || p.customerId === f.customerId));
+  const issued = (f) => DB.s.invoices.filter(i => i.status === 'terbit' && inR(i.date, f) && Ops.inScope(i, f.sc) && (!f.customerId || i.customerId === f.customerId) && (!f.categoryId || invCats(i).has(f.categoryId)) && (!f.status || Calc.invoiceStatus(i) === f.status));
+  const pays = (f) => DB.s.payments.filter(p => p.status !== 'batal' && inR(p.date, f) && Ops.inScope(p, f.sc) && (!f.customerId || p.customerId === f.customerId));
   const subtitle = (f, extra = '') => [f.from || f.to ? `Periode ${f.from ? U.d(f.from) : 'awal'} s.d. ${f.to ? U.d(f.to) : U.d(T())}` : 'Semua periode', f.customerId ? 'Pelanggan: ' + Svc.custName(f.customerId) : '', f.categoryId ? 'Kategori: ' + cat(f.categoryId) : '', f.status ? 'Status: ' + Calc.STATUS[f.status][0] : '', extra].filter(Boolean).join(' · ');
   const invCols = [{ key: 'no', label: 'No. faktur' }, { key: 'date', label: 'Tanggal', date: true }, { key: 'cust', label: 'Pelanggan' }, { key: 'due', label: 'Jatuh tempo', date: true }, { key: 'total', label: 'Total', num: true, money: true }, { key: 'paid', label: 'Dibayar', num: true, money: true }, { key: 'rest', label: 'Sisa', num: true, money: true }, { key: 'st', label: 'Status' }];
   const invRow = (i) => { const r = Calc.recInv(i); return { no: i.no, date: i.date, cust: Svc.custName(i.customerId), due: i.dueDate, total: i.total, paid: r.paid + r.cn, rest: i.status === 'batal' ? 0 : r.outstanding, st: Calc.STATUS[Calc.invoiceStatus(i)][0] }; };
@@ -68,7 +68,7 @@ const Reports = (() => {
       return { columns: [{ key: 'no', label: 'No. kontrak' }, { key: 'cust', label: 'Pelanggan' }, { key: 'title', label: 'Pekerjaan' }, { key: 'spk', label: 'SPK' }, { key: 'start', label: 'Mulai', date: true }, { key: 'end', label: 'Berakhir', date: true }, { key: 'value', label: 'Nilai/periode', num: true, money: true }, { key: 'billed', label: 'Ditagih', num: true, money: true }, { key: 'paid', label: 'Dibayar', num: true, money: true }, { key: 'rest', label: 'Sisa', num: true, money: true }, { key: 'st', label: 'Status' }], rows, totals: tot(rows, ['billed', 'paid', 'rest']) };
     } },
     pengeluaran: { title: 'Laporan Pengeluaran Operasional', run: f => {
-      const rows = DB.s.expenses.filter(x => x.status !== 'batal' && inR(x.date, f)).sort(U.by('date', 1)).map(x => ({ date: x.date, no: x.no, cat: x.category, desc: x.desc, method: x.method, amount: x.amount }));
+      const rows = DB.s.expenses.filter(x => x.status !== 'batal' && inR(x.date, f) && Ops.inScope(x, f.sc)).sort(U.by('date', 1)).map(x => ({ date: x.date, no: x.no, cat: x.category, desc: x.desc, method: x.method, amount: x.amount }));
       const byCat = {}; rows.forEach(r => byCat[r.cat] = (byCat[r.cat] || 0) + r.amount);
       return { columns: [{ key: 'date', label: 'Tanggal', date: true }, { key: 'no', label: 'Nomor' }, { key: 'cat', label: 'Kategori' }, { key: 'desc', label: 'Uraian' }, { key: 'method', label: 'Metode' }, { key: 'amount', label: 'Nominal', num: true, money: true }], rows, totals: tot(rows, ['amount']),
         summary: Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => ({ label: k, value: U.rp(v) })) };
@@ -77,8 +77,8 @@ const Reports = (() => {
       const m = {};
       const add = (d, k, v) => { const key = d.slice(0, 7); (m[key] = m[key] || { k: key, in: 0, refund: 0, out: 0 }); m[key][k] += v; };
       pays(f).forEach(p => add(p.date, 'in', p.amount));
-      DB.s.refunds.filter(r => r.status !== 'batal' && inR(r.date, f)).forEach(r => add(r.date, 'refund', r.amount));
-      DB.s.expenses.filter(x => x.status !== 'batal' && inR(x.date, f)).forEach(x => add(x.date, 'out', x.amount));
+      DB.s.refunds.filter(r => r.status !== 'batal' && inR(r.date, f) && Ops.inScope(r, f.sc)).forEach(r => add(r.date, 'refund', r.amount));
+      DB.s.expenses.filter(x => x.status !== 'batal' && inR(x.date, f) && Ops.inScope(x, f.sc)).forEach(x => add(x.date, 'out', x.amount));
       let run = 0;
       const rows = Object.values(m).sort(U.by('k', 1)).map(x => { const net = x.in - x.refund - x.out; run += net; return { label: U.BULAN[+x.k.slice(5) - 1] + ' ' + x.k.slice(0, 4), in: x.in, refund: x.refund, out: x.out, net, cum: run }; });
       return { columns: [{ key: 'label', label: 'Bulan' }, { key: 'in', label: 'Penerimaan', num: true, money: true }, { key: 'refund', label: 'Pengembalian dana', num: true, money: true }, { key: 'out', label: 'Pengeluaran', num: true, money: true }, { key: 'net', label: 'Arus kas bersih', num: true, money: true }, { key: 'cum', label: 'Kumulatif', num: true, money: true }], rows, totals: { ...tot(rows, ['in', 'refund', 'out', 'net']), cum: run } };
@@ -100,6 +100,26 @@ const Reports = (() => {
         summary: [{ label: 'Saldo kredit pelanggan saat ini', value: U.rp(credit) }, { label: 'Total pengembalian dana', value: U.rp(U.sum(DB.s.refunds.filter(r => r.status !== 'batal' && (!f.customerId || r.customerId === f.customerId)), 'amount')) }] };
     } },
     laba_rugi: { title: 'Laporan Laba Rugi Sederhana', run: f => profitLoss(f) },
+    pembelian: { title: 'Laporan Pembelian', run: f => {
+      const rows = DB.s.purchases.filter(p => p.status === 'diterima' && inR(p.date, f) && Ops.inScope(p, f.sc)).sort(U.by('date', 1)).map(p => { const r = Ops.payable(p); return { date: p.date, no: p.no, sup: Ops.supName(p.supplierId), ref: p.supplierRef || '-', dpp: p.total - (p.taxAmount || 0), tax: p.taxAmount || 0, total: p.total, paid: r.paid, rest: r.outstanding }; });
+      return { columns: [{ key: 'date', label: 'Tanggal', date: true }, { key: 'no', label: 'No. pembelian' }, { key: 'sup', label: 'Pemasok' }, { key: 'ref', label: 'Nota pemasok' }, { key: 'dpp', label: 'Sebelum pajak', num: true, money: true }, { key: 'tax', label: 'PPN masukan', num: true, money: true }, { key: 'total', label: 'Total', num: true, money: true }, { key: 'paid', label: 'Dibayar', num: true, money: true }, { key: 'rest', label: 'Sisa utang', num: true, money: true }],
+        rows, totals: tot(rows, ['dpp', 'tax', 'total', 'paid', 'rest']) };
+    } },
+    utang_usaha: { title: 'Laporan Utang Usaha (Pemasok)', run: f => {
+      const T2 = f.to || T();
+      const rows = Ops.payables().filter(r => r.outstanding > 0 && Ops.inScope(r.pu, f.sc)).map(r => ({ sup: Ops.supName(r.pu.supplierId), no: r.pu.no, date: r.pu.date, due: r.pu.dueDate, total: r.total, paid: r.paid, rest: r.outstanding, late: Math.max(0, U.diffDays(T2, r.pu.dueDate || r.pu.date)) }));
+      return { columns: [{ key: 'sup', label: 'Pemasok' }, { key: 'no', label: 'No. pembelian' }, { key: 'date', label: 'Tanggal', date: true }, { key: 'due', label: 'Jatuh tempo', date: true }, { key: 'total', label: 'Total', num: true, money: true }, { key: 'paid', label: 'Dibayar', num: true, money: true }, { key: 'rest', label: 'Sisa utang', num: true, money: true }, { key: 'late', label: 'Terlambat (hari)', num: true }],
+        rows, totals: tot(rows, ['total', 'paid', 'rest']) };
+    } },
+    persediaan: { title: 'Laporan Persediaan Barang', run: f => {
+      const cost = Auth.can('cost.view');
+      const rows = DB.s.products.filter(p => Ops.tracked(p) && (!f.categoryId || p.categoryId === f.categoryId)).map(p => { const ms = Ops.movesOf(p.id).filter(m => (!f.to || m.date <= f.to) && (!f.sc.b || (m.branchId || '') === f.sc.b));
+        const inQ = U.sum(ms.filter(m => m.qty > 0 && (!f.from || m.date >= f.from)), 'qty'), outQ = -U.sum(ms.filter(m => m.qty < 0 && (!f.from || m.date >= f.from)), 'qty'), qty = U.sum(ms, 'qty');
+        return { code: p.code, name: p.name, unit: p.unit, open: qty - inQ + outQ, in: inQ, out: outQ, qty, cost: Ops.avgCost(p.id), value: Math.max(0, qty) * Ops.avgCost(p.id) }; }).sort((a, b) => a.name.localeCompare(b.name));
+      const columns = [{ key: 'code', label: 'Kode' }, { key: 'name', label: 'Barang' }, { key: 'unit', label: 'Satuan' }, { key: 'open', label: 'Stok awal', num: true }, { key: 'in', label: 'Masuk', num: true }, { key: 'out', label: 'Keluar', num: true }, { key: 'qty', label: 'Stok akhir', num: true }];
+      if (cost) columns.push({ key: 'cost', label: 'Harga pokok', num: true, money: true }, { key: 'value', label: 'Nilai', num: true, money: true });
+      return { columns, rows, totals: tot(rows, cost ? ['value'] : []), sub: 'Mutasi stok dalam periode' };
+    } },
     koreksi: { title: 'Laporan Koreksi Transaksi', run: f => {
       const rows = [];
       DB.s.invoices.filter(i => i.status === 'batal').forEach(i => rows.push({ date: (i.cancelledAt || '').slice(0, 10), type: 'Pembatalan faktur', no: i.no, cust: Svc.custName(i.customerId), amount: i.total, by: i.cancelledBy, reason: i.cancelReason }));
@@ -117,7 +137,7 @@ const Reports = (() => {
     let dpp = 0, tax = 0, cogs = 0;
     invs.forEach(i => { const t = Calc.totals(i); dpp += t.dpp + t.extra; tax += t.tax; i.items.forEach(it => { const p = DB.get('products', it.productId); cogs += Math.round(U.num(it.qty) * ((p && p.cost) || 0)); }); });
     const cn = U.sum(DB.s.creditNotes.filter(c => c.status !== 'batal' && inR(c.date, f)), 'amount');
-    const exps = DB.s.expenses.filter(x => x.status !== 'batal' && inR(x.date, f));
+    const exps = DB.s.expenses.filter(x => x.status !== 'batal' && inR(x.date, f) && Ops.inScope(x, f.sc));
     const byCat = {}; exps.forEach(x => byCat[x.category] = (byCat[x.category] || 0) + x.amount);
     const opex = U.sum(exps, 'amount');
     const showCost = Auth.can('cost.view');
@@ -147,13 +167,15 @@ const Reports = (() => {
   const LIST = [['harian', 'Penagihan harian'], ['bulanan', 'Penagihan bulanan'], ['tahunan', 'Penagihan tahunan'], ['penerimaan', 'Penerimaan pembayaran'], ['piutang_semua', 'Piutang seluruh pelanggan'],
     ['piutang_pelanggan', 'Piutang per pelanggan'], ['umur', 'Umur piutang'], ['lunas', 'Faktur lunas'], ['belum', 'Faktur belum lunas'], ['sebagian', 'Faktur dibayar sebagian'], ['batal', 'Faktur dibatalkan'],
     ['jual_barang', 'Penjualan barang'], ['jual_jasa', 'Penjualan jasa'], ['kontrak', 'Kontrak pelanggan'], ['pengeluaran', 'Pengeluaran operasional'], ['arus_kas', 'Arus kas sederhana'],
-    ['per_rekening', 'Penerimaan per rekening bank'], ['rekening_koran', 'Rekening koran pelanggan'], ['uang_muka', 'Uang muka pelanggan'], ['koreksi', 'Koreksi transaksi'], ['laba_rugi', 'Laba rugi sederhana']];
+    ['per_rekening', 'Penerimaan per rekening bank'], ['rekening_koran', 'Rekening koran pelanggan'], ['uang_muka', 'Uang muka pelanggan'], ['koreksi', 'Koreksi transaksi'], ['laba_rugi', 'Laba rugi sederhana'], ['pembelian', 'Pembelian'], ['utang_usaha', 'Utang usaha (pemasok)'], ['persediaan', 'Persediaan barang']];
 
   function run(key, f) {
     const d = DEFS[key];
+    f = { ...f, sc: f.sc || Ops.scope() };
     if (d.needCustomer && !f.customerId) throw new Error('Pilih pelanggan untuk laporan ini');
     const r = d.run(f);
-    return { key, title: d.title, subtitle: subtitle(f, r.sub), ...r };
+    const scTxt = f.sc.b ? 'Cabang ' + Ops.brName(f.sc.b) : f.sc.c && Ops.companies().length > 1 ? Ops.coName(f.sc.c) : '';
+    return { key, title: d.title, subtitle: subtitle(f, r.sub) + (scTxt ? ' · ' + scTxt : ''), companyId: f.sc.c && f.sc.c !== Ops.MAIN ? f.sc.c : '', ...r };
   }
   async function excel(r) {
     if (typeof XLSX === 'undefined') await Docs.loadScript('assets/vendor/xlsx.full.min.js');
@@ -187,9 +209,10 @@ const Reports = (() => {
         <div class="field"><label>Nominal <span class="req">*</span></label><input class="input" name="amount" data-money value="${e(x.amount || 0)}"></div>
         <div class="field"><label>Metode</label><select class="input" name="method">${U.opt(['Tunai', 'Transfer', 'QRIS', 'Lainnya'], x.method || 'Tunai')}</select></div>
         <div class="field"><label>Sumber dana</label><select class="input" name="bankAccountId">${UI.bankOptions(x.bankAccountId)}</select></div>
+        ${UI.scopeFields(x)}
         <div class="field"><label>Bukti (maks. 2 MB)</label><input class="input" type="file" id="att" accept="image/*,.pdf"></div>
         <div class="field full"><label>Catatan</label><input class="input" name="note" value="${e(x.note || '')}"></div></form>`,
-      onOpen: (m) => U.bindMoney(m),
+      onOpen: (m) => { U.bindMoney(m); UI.bindScope(m); },
       buttons: [{ label: 'Batal' }, { label: 'Simpan', cls: 'primary', onClick: async (m) => {
         const d = U.formData(U.$('form', m)); const f = U.$('#att', m).files[0]; if (f) d.attachment = await U.fileToDataURL(f);
         Svc.saveExpense(d, x.id);
@@ -212,7 +235,7 @@ const Reports = (() => {
       const cats = [...new Set(DB.s.expenses.map(x => x.category))].sort();
       const dt = UI.dataTable(U.$('#dt'), {
         toolbar: `<select class="input" id="fc"><option value="">Semua kategori</option>${U.opt(cats)}</select><input type="date" class="input" id="ff"><input type="date" class="input" id="ft">`,
-        rows: () => DB.s.expenses.filter(x => (!f.c || x.category === f.c) && (!f.from || x.date >= f.from) && (!f.to || x.date <= f.to)),
+        rows: () => DB.s.expenses.filter(x => Ops.inScope(x) && (!f.c || x.category === f.c) && (!f.from || x.date >= f.from) && (!f.to || x.date <= f.to)),
         search: x => `${x.no} ${x.category} ${x.desc} ${x.note}`, sort: 1, pageSize: 20,
         empty: 'Belum ada pengeluaran', emptyIcon: 'out', emptyAction: 'Catat pengeluaran', onEmptyAction: () => U.$('#add').click(),
         columns: [

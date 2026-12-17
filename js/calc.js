@@ -97,7 +97,8 @@ const Calc = (() => {
 
   // Ringkasan piutang di faktur: saldo sebelumnya hanya informasi (tidak dicatat ulang)
   function invoiceDebtSummary(inv) {
-    const recs = receivables(inv.customerId).filter(r => !(r.type === 'INV' && r.id === inv.id));
+    // multi perusahaan: ringkasan hanya utang pelanggan kepada perusahaan penerbit faktur ini
+    const recs = receivables(inv.customerId).filter(r => !(r.type === 'INV' && r.id === inv.id) && (r.ref.companyId || '') === (inv.companyId || ''));
     const prev = U.sum(recs, 'outstanding');
     const total = inv.total ?? totals(inv).total;
     const paidThis = inv.status === 'terbit' ? paidOf('INV', inv.id) + creditNotesOf('INV', inv.id) : 0;

@@ -78,6 +78,12 @@ const Seed = (() => {
     cust('budi', { name: 'Budi Santoso', type: 'Perorangan', institution: '-', pic: 'Budi Santoso', address: 'Perum Balikpapan Baru Blok AB No. 5', phone: '081233445566', wa: '081233445566', email: 'budi.santoso@gmail.com', nik: '6471010101800001', creditLimit: 15000000, term: 'Tunai' });
     cust('rina', { name: 'Rina Wulandari', type: 'Perorangan', institution: '-', pic: 'Rina Wulandari', address: 'Jl. Pupuk Raya No. 30, Gunung Bahagia', phone: '081398765432', wa: '081398765432', email: 'rinawulan@gmail.com', creditLimit: 10000000, term: '7 hari' });
 
+    // ----- Persediaan: barang berstok, stok minimum & saldo awal stok -----
+    P.atk.trackStock = false; // paket pengadaan, tidak disimpan di gudang
+    Object.entries({ laptop: 5, pc: 4, printer: 3, cam: 20, dvr: 3, cctvpkg: 3, router: 2, switch: 4, cable: 300, starkit: 2 }).forEach(([k, v]) => { P[k].minStock = v; });
+    Ops.saveAdjustment({ date: ago(362), kind: 'awal', note: 'Stok gudang saat mulai memakai aplikasi',
+      lines: Object.entries({ laptop: 24, pc: 30, printer: 10, cam: 90, dvr: 10, cctvpkg: 10, router: 8, switch: 12, cable: 2200, starkit: 5 }).map(([k, q]) => ({ productId: P[k].id, countQty: q, cost: P[k].cost })) });
+
     const item = (k, qty, priceOverride) => { const p = P[k]; return { productId: p.id, desc: p.name, qty, unit: p.unit, price: priceOverride ?? p.price, discType: 'Rp', disc: 0 }; };
 
     // ----- Saldo awal piutang -----
@@ -193,6 +199,29 @@ const Seed = (() => {
       rows.push({ date: ago(3), desc: 'TRSF E-BANKING CR DINAS KOMINFO KAB MALINAU', amount: 7250000 }, { date: ago(20), desc: 'BUNGA JASA GIRO', amount: 48210 }, { date: ago(12), desc: 'BIAYA ADM', amount: -15000 });
       if (rows.length > 3) Svc.importStatement(acc.id, rows, 'contoh-mutasi.csv');
     }
+    // ----- Pemasok, pembelian & utang usaha (contoh) -----
+    const S2 = {};
+    const sup = (k, d) => { S2[k] = Ops.saveSupplier({ city: 'Balikpapan', termDays: 30, ...d }); };
+    sup('dts', { name: 'PT Datamas Komputindo', pic: 'Andreas Wijaya', phone: '(0542) 735 100', email: 'sales@datamas.co.id', address: 'Jl. Jenderal Sudirman No. 51, Balikpapan', npwp: '02.345.678.9-721.000', bankInfo: 'BCA 191-123-4567 a.n. PT Datamas Komputindo' });
+    sup('cctv', { name: 'CV Kaltim Vision Security', pic: 'Fajar Nugroho', phone: '0811 5400 221', address: 'Jl. MT Haryono No. 9, Balikpapan', bankInfo: 'Mandiri 149-00-7788990-1 a.n. CV Kaltim Vision Security', termDays: 14 });
+    sup('net', { name: 'PT Jaringan Andalan Nusantara', pic: 'Sari Puspita', phone: '(021) 5091 7788', city: 'Jakarta', address: 'Jl. Mangga Dua Raya Blok E, Jakarta Utara', termDays: 30 });
+    sup('star', { name: 'PT Satelit Data Borneo', pic: 'Yosua Rante', phone: '0812 5577 3311', city: 'Samarinda', address: 'Jl. Juanda No. 77, Samarinda', termDays: 7 });
+    const pl = (k, qty, cost) => ({ productId: P[k].id, desc: P[k].name, qty, unit: P[k].unit, price: cost ?? P[k].cost, discType: 'Rp', disc: 0 });
+    const buy = (sk, d, lines, dueIn, ref) => Ops.savePurchase({ supplierId: S2[sk].id, date: ago(d), dueDate: U.addDays(ago(d), dueIn), supplierRef: ref, items: lines, taxId: 'tx11', taxRate: 11 }, null, true);
+    const b1 = buy('dts', 210, [pl('laptop', 10), pl('printer', 4)], 30, 'DMK/INV/2026/0411');
+    const b2 = buy('cctv', 120, [pl('cam', 60, 505000), pl('dvr', 8), pl('cctvpkg', 6)], 14, 'KVS-0921');
+    const b3 = buy('net', 45, [pl('router', 6), pl('switch', 10), pl('cable', 1500, 6300)], 30, 'JAN/2026/10/118');
+    const b4 = buy('star', 12, [pl('starkit', 4)], 7, 'SDB-1209');
+    const b5 = buy('dts', 6, [pl('laptop', 6), pl('pc', 8)], 30, 'DMK/INV/2026/0588');
+    Ops.savePurchase({ supplierId: S2.cctv.id, date: T, items: [pl('cam', 40, 505000), pl('dvr', 5)], taxId: 'tx11', taxRate: 11, note: 'Pesanan untuk stok akhir tahun' });
+    const bankId = (DB.s.bankAccounts.find(b => b.primary && !b.cash) || DB.s.bankAccounts[0]).id;
+    const pay = (pu, d, amt) => Ops.paySupplier({ supplierId: pu.supplierId, date: ago(d), method: 'Transfer', bankAccountId: bankId, amount: amt, allocations: [{ purchaseId: pu.id, amount: amt }] });
+    pay(b1, 185, b1.total); pay(b2, 100, 30000000); pay(b2, 80, b2.total - 30000000); pay(b3, 20, 25000000);
+    // Jurnal pembukaan: modal disetor & aset tetap
+    Ops.saveJournal({ date: ago(365), desc: 'Saldo awal: setoran modal, kas bank dan kendaraan operasional', lines: [{ acc: 'bank:' + bankId, debit: 250000000 }, { acc: '1-2000', debit: 185000000 }, { acc: '3-1000', credit: 435000000 }] });
+    Ops.saveJournal({ date: ago(5), desc: 'Penyusutan kendaraan operasional tahun berjalan', lines: [{ acc: '6-9000', debit: 23125000 }, { acc: '1-2100', credit: 23125000 }] });
+    DB.s.branches.push({ id: 'br-trk', code: 'TRK', name: 'Tarakan', companyId: '', address: 'Jl. Yos Sudarso No. 18, Tarakan', phone: '0551-21877', status: 'Aktif', createdAt: U.nowISO() });
+
     // ----- Persetujuan direktur (contoh) -----
     DB.s.settings.approval = { enabled: true, invoiceLimit: 100000000, discountPct: 15, cancel: true };
 

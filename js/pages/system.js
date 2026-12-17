@@ -32,6 +32,13 @@
       if (d <= 3) out.push({ key: `REC:${r.id}:${p.key}`, cat: 'Penagihan berkala', stage: 'Jadwal', title: 'Penagihan berkala sesuai jadwal', level: d <= 0 ? 'warn' : 'info', date: U.addDays(p.issueDate, -3), msg: `${r.name} — periode ${p.label}, terbit ${U.d(p.issueDate)}${d <= 0 ? ' (belum dibuat)' : ''}`, link: '#/berkala?lihat=' + r.id });
     });
     if (Pages._approval) out.push(...Pages._approval.notifs());
+    if (typeof Ops !== 'undefined') {
+      Ops.lowStock().forEach(p => { const q = Ops.stockOf(p.id); out.push({ key: `STK:${p.id}:${q}`, cat: 'Persediaan', stage: q <= 0 ? 'Habis' : 'Menipis', title: q <= 0 ? 'Stok habis' : 'Stok menipis', level: q <= 0 ? 'danger' : 'warn', date: T,
+        msg: `${p.name}: sisa ${U.fmtN(q)} ${p.unit || ''} (minimum ${U.fmtN(p.minStock)})`, link: '#/persediaan' }); });
+      if (Auth.can('purchase.manage') || Auth.can('purchase.pay')) Ops.payables().filter(r => r.outstanding > 0).forEach(r => { const d = U.diffDays(r.pu.dueDate || r.pu.date, T); if (d > 3) return;
+        out.push({ key: `UT:${r.pu.id}:${d < 0 ? 'lewat' : d}`, cat: 'Utang usaha', stage: d < 0 ? 'Lewat' : d === 0 ? 'Hari H' : `H-${d}`, title: d < 0 ? 'Utang ke pemasok lewat jatuh tempo' : 'Utang ke pemasok jatuh tempo', level: d < 0 ? 'danger' : 'warn', date: r.pu.dueDate,
+          msg: `${r.pu.no} — ${Ops.supName(r.pu.supplierId)}: sisa ${U.rp(r.outstanding)}, jatuh tempo ${U.d(r.pu.dueDate)}`, link: '#/pembelian/' + r.pu.id }); });
+    }
     DB.s.notifLog.slice(0, 30).forEach(n => out.push({ key: 'LOG:' + n.id, cat: 'Pembayaran', stage: 'Saat dicatat', title: n.title, level: 'ok', date: n.at.slice(0, 10), msg: n.msg, link: n.link }));
     return out.sort((a, b) => (b.date > a.date ? 1 : -1));
   }
@@ -43,7 +50,7 @@
       let cat = '';
       const draw = () => {
         const all = buildNotifs(), list = all.filter(n => !cat || n.cat === cat);
-        const cats = ['Penagihan', 'Persetujuan', 'Kontrak', 'Penagihan berkala', 'Pembayaran'].filter(c => c !== 'Persetujuan' || all.some(n => n.cat === c));
+        const cats = ['Penagihan', 'Persetujuan', 'Kontrak', 'Penagihan berkala', 'Pembayaran', 'Persediaan', 'Utang usaha'].filter(c => !['Persetujuan', 'Persediaan', 'Utang usaha'].includes(c) || all.some(n => n.cat === c));
         const col = { info: 'var(--info)', warn: '#eab308', danger: 'var(--danger)', ok: 'var(--ok)' };
         const serverMail = DB.mode === 'cloud' && DB.s.settings.email && DB.s.settings.email.enabled && (Auth.can('invoice.issue') || Auth.can('payment.record'));
         const sentKeys = new Set((DB.s.emailLog || []).filter(x => x.status !== 'gagal').flatMap(x => x.keys || []));
@@ -83,6 +90,7 @@
         <div class="field"><label>Nama pengguna</label><input class="input" name="username" value="${e(u.username)}" ${u.id ? 'readonly' : ''} autocomplete="off"></div>
         ${cloud ? `<div class="field"><label>Email</label><input class="input" type="email" name="email" value="${e(u.email || '')}" ${u.id ? 'readonly' : ''} autocomplete="off"></div>` : ''}
         <div class="field"><label>Peran / hak akses</label><select class="input" name="role">${U.opt(roles, u.role || 'operator', 'k', 'n')}</select></div>
+        ${DB.s.branches.length ? `<div class="field"><label>Cabang tugas</label><select class="input" name="branchId"><option value="">Semua cabang / kantor pusat</option>${DB.s.branches.map(b => `<option value="${b.id}" ${u.branchId === b.id ? 'selected' : ''}>${e(b.name)}</option>`).join('')}</select><span class="hint">Dokumen baru pengguna ini otomatis tercatat di cabang tersebut.</span></div>` : ''}
         <div class="field"><label>${u.id ? 'Kata sandi baru (kosongkan jika tidak diubah)' : 'Kata sandi'}</label><input class="input" type="password" name="pw" autocomplete="new-password"><span class="hint">Minimal 8 karakter, kombinasi huruf dan angka</span></div>
         <label class="check"><input type="checkbox" name="active" ${u.active !== false ? 'checked' : ''}> Akun aktif</label>
         ${has2fa ? '<label class="check"><input type="checkbox" name="off2fa"> Matikan verifikasi dua langkah (jika HP pengguna hilang)</label>' : ''}</form>`,
@@ -104,12 +112,12 @@
             U.toast('Pengguna dibuat. Bagikan nama pengguna & kata sandi sementara kepadanya.', 'ok'); onSaved(); return;
           }
           const h = await Auth.hash(d.pw);
-          DB.tx(st => { st.users.push({ id: U.uid(), username: d.username.toLowerCase(), name: d.name, role: d.role, active: d.active, passHash: h, createdAt: U.nowISO() }); DB.log('Tambah', 'Pengguna', d.username, `Peran ${DB.s.roles[d.role].name}`); });
+          DB.tx(st => { st.users.push({ id: U.uid(), username: d.username.toLowerCase(), name: d.name, role: d.role, active: d.active, branchId: d.branchId || '', passHash: h, createdAt: U.nowISO() }); DB.log('Tambah', 'Pengguna', d.username, `Peran ${DB.s.roles[d.role].name}`); });
         } else {
           if (u.id === Auth.user().id && (!d.active || (d.role !== 'admin' && u.role === 'admin' && DB.s.users.filter(x => x.role === 'admin' && x.active).length <= 1))) throw new Error('Tidak dapat menonaktifkan/menurunkan administrator terakhir atau akun sendiri');
           if (d.pw) await Auth.changePassword(u.id, d.pw);
           if (d.off2fa) { if (cloud) await Cloud.resetMfa(u.id); else Auth.disable2FA(u.id); }
-          DB.tx(() => { const before = { ...u }; Object.assign(u, { name: d.name, role: d.role, active: d.active }); DB.log('Ubah', 'Pengguna', u.username, '', DB.diff(before, u, ['name', 'role', 'active'])); });
+          DB.tx(() => { const before = { ...u }; Object.assign(u, { name: d.name, role: d.role, active: d.active, branchId: d.branchId || '' }); DB.log('Ubah', 'Pengguna', u.username, '', DB.diff(before, u, ['name', 'role', 'active', 'branchId'])); });
         }
         U.toast('Pengguna tersimpan', 'ok'); onSaved();
       } }],
@@ -176,7 +184,7 @@
     render(el, _, q) {
       const S = DB.s.settings, co = S.company;
       const tab = q.tab || 'perusahaan';
-      const T = [['perusahaan', 'Identitas perusahaan'], ['bank', 'Rekening bank'], ['pajak', 'Pajak'], ['nomor', 'Format nomor dokumen'], ['sistem', 'Tampilan & sistem'], ['persetujuan', 'Persetujuan direktur'], ['email', 'Email otomatis'], ['kategori', 'Kategori usaha']];
+      const T = [['perusahaan', 'Identitas perusahaan'], ['bank', 'Rekening bank'], ['pajak', 'Pajak'], ['nomor', 'Format nomor dokumen'], ['sistem', 'Tampilan & sistem'], ['persetujuan', 'Persetujuan direktur'], ['email', 'Email otomatis'], ['entitas', 'Perusahaan & cabang'], ['persediaan', 'Persediaan'], ['kategori', 'Kategori usaha']];
       el.innerHTML = UI.head('Pengaturan', 'Identitas dan konfigurasi perusahaan') + `<div class="tabs">${T.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div><div id="tab"></div>`;
       U.$$('.tabs button', el).forEach(b => b.onclick = () => App.go('#/pengaturan?tab=' + b.dataset.t));
       const box = U.$('#tab');
@@ -200,6 +208,7 @@
           box.innerHTML = `<div class="card"><div class="card-h"><h3>Rekening perusahaan</h3><div class="actions"><button class="btn sm primary" id="addb">+ Tambah rekening</button></div></div><div class="table-wrap"><table class="tbl"><thead><tr><th>Bank</th><th>No. rekening</th><th>Atas nama</th><th>Cabang</th><th>Tampil di faktur</th><th></th></tr></thead><tbody>
             ${DB.s.bankAccounts.map(b => `<tr><td><b>${e(b.bank)}</b>${b.primary ? ' ' + UI.pill('Utama') : ''}${b.cash ? ' ' + UI.pill('Kas', 'b-draf') : ''}</td><td>${e(b.number)}</td><td>${e(b.holder)}</td><td>${e(b.branch || '')}</td><td>${b.active && !b.cash ? '✓' : '-'}</td><td class="act"><button class="btn sm" data-eb="${b.id}">Ubah</button></td></tr>`).join('')}</tbody></table></div></div>`;
           const form = (b = {}) => U.modal({ title: b.id ? 'Ubah rekening' : 'Tambah rekening', size: 'sm', body: `<form class="form-grid" style="grid-template-columns:1fr">${[['bank', 'Nama bank'], ['number', 'Nomor rekening'], ['holder', 'Atas nama'], ['branch', 'Cabang']].map(([k, l]) => `<div class="field"><label>${l}</label><input class="input" name="${k}" value="${e(b[k] || (k === 'holder' ? co.name : ''))}"></div>`).join('')}
+            ${DB.s.companies.length ? `<div class="field"><label>Milik perusahaan</label><select class="input" name="companyId">${Ops.companies().map(c => `<option value="${c.main ? '' : c.id}" ${(b.companyId || '') === (c.main ? '' : c.id) ? 'selected' : ''}>${e(c.name)}</option>`).join('')}</select></div>` : ''}
             <label class="check"><input type="checkbox" name="active" ${b.active !== false ? 'checked' : ''}> Aktif</label><label class="check"><input type="checkbox" name="primary" ${b.primary ? 'checked' : ''}> Rekening utama</label><label class="check"><input type="checkbox" name="cash" ${b.cash ? 'checked' : ''}> Kas tunai (tidak tampil di faktur)</label></form>`,
             buttons: [{ label: 'Batal' }, { label: 'Simpan', cls: 'primary', onClick: (m) => { const d = U.formData(U.$('form', m)); if (!d.bank) throw new Error('Nama bank wajib diisi'); DB.tx(st => { if (d.primary) st.bankAccounts.forEach(x => x.primary = false); if (b.id) Object.assign(b, d); else st.bankAccounts.push({ id: U.uid(), ...d }); DB.log(b.id ? 'Ubah' : 'Tambah', 'Rekening bank', d.bank + ' ' + d.number, ''); }); draw(); } }] });
           U.$('#addb').onclick = () => form();
@@ -215,7 +224,7 @@
         U.$('#savet').onclick = () => { DB.tx(() => { S.taxes.forEach(t => { t.name = U.$(`[data-tn="${t.id}"]`).value.trim() || t.name; t.rate = Math.max(0, Math.min(100, U.num(U.$(`[data-tr="${t.id}"]`).value))); }); S.defaultTaxId = (U.$('[name=deftax]:checked') || {}).value || S.defaultTaxId; DB.log('Ubah', 'Pengaturan', 'Pajak', S.taxes.map(t => `${t.name} ${t.rate}%`).join(', ')); }); U.toast('Pengaturan pajak tersimpan', 'ok'); };
       }
       if (tab === 'nomor') {
-        box.innerHTML = `<div class="card"><div class="card-b"><p class="muted" style="margin-top:0">Variabel: <code>{KODE}</code> kode perusahaan, <code>{YYYY}</code> tahun, <code>{YY}</code> tahun 2 digit, <code>{MM}</code> bulan, <code>{N5}</code> nomor urut 5 digit (N3–N7). Nomor yang sudah terbit tidak akan dipakai ulang walaupun dokumennya dibatalkan.</p>
+        box.innerHTML = `<div class="card"><div class="card-b"><p class="muted" style="margin-top:0">Variabel: <code>{KODE}</code> kode perusahaan, <code>{CAB}</code> kode cabang, <code>{YYYY}</code> tahun, <code>{YY}</code> tahun 2 digit, <code>{MM}</code> bulan, <code>{N5}</code> nomor urut 5 digit (N3–N7). Nomor yang sudah terbit tidak akan dipakai ulang walaupun dokumennya dibatalkan.</p>
           <div class="table-wrap"><table class="tbl"><thead><tr><th>Dokumen</th><th>Format</th><th>Pengulangan nomor urut</th><th>Contoh berikutnya</th></tr></thead><tbody>
           ${Object.entries(DB.DOC_TYPES).map(([k, l]) => `<tr><td><b>${l}</b></td><td><input class="input" data-fmt="${k}" value="${e(S.numbering[k].fmt)}"></td><td><select class="input" data-rst="${k}">${U.opt([{ v: 'bulanan', l: 'Setiap bulan' }, { v: 'tahunan', l: 'Setiap tahun' }, { v: 'tidak', l: 'Tidak pernah' }], S.numbering[k].reset, 'v', 'l')}</select></td><td><code data-pv="${k}">${e(DB.previewNo(k, U.today()))}</code></td></tr>`).join('')}</tbody></table></div>
           <div style="text-align:right;margin-top:12px"><button class="btn primary" id="saven">Simpan format</button></div></div></div>`;
@@ -305,6 +314,46 @@
           U.$('#savekey').onclick = async () => { const k = U.$('#bkey').value.trim(); if (!k) return U.toast('Tempel kunci API Brevo', 'err'); try { await Cloud.emailSetKey(k); U.$('#bkey').value = ''; U.toast('Kunci API tersimpan di server', 'ok'); App.render(); } catch (err) { U.toast(err.message, 'err'); } };
           U.$('#test').onclick = async (ev) => { const b = ev.currentTarget; b.disabled = true; try { await Cloud.emailTest(U.$('#tto').value.trim()); U.toast('Email uji dikirim. Periksa kotak masuk (dan folder spam) dalam 1–2 menit.', 'ok'); setTimeout(() => App.render(), 4000); } catch (err) { U.toast(err.message, 'err'); } finally { b.disabled = false; } };
         }
+      }
+      if (tab === 'entitas') {
+        const coForm = (c = {}) => U.modal({ title: c.id ? `Ubah perusahaan — ${c.code}` : 'Tambah perusahaan / badan usaha', size: 'lg',
+          body: `<form class="form-grid">${[['name', 'Nama perusahaan *'], ['code', 'Kode singkat (nomor dokumen) *'], ['tagline', 'Bidang usaha'], ['npwp', 'NPWP'], ['nib', 'NIB'], ['phone', 'Telepon'], ['whatsapp', 'WhatsApp'], ['email', 'Email'], ['website', 'Situs web'], ['city', 'Kota (tanda tangan)'], ['director', 'Nama direktur'], ['directorTitle', 'Jabatan penanda tangan']]
+            .map(([k, l]) => `<div class="field"><label>${l}</label><input class="input" name="${k}" value="${e(c[k] || '')}"></div>`).join('')}<div class="field full"><label>Alamat</label><textarea class="input" name="address">${e(c.address || '')}</textarea></div>
+            <div class="field"><label>Status</label><select class="input" name="status">${U.opt(['Aktif', 'Nonaktif'], c.status || 'Aktif')}</select></div>
+            <div class="field"><label>Logo (opsional, maks. 300 KB)</label><input class="input" type="file" id="clogo" accept="image/png,image/jpeg,image/webp"></div>
+            <div class="field"><label>Tanda tangan (opsional)</label><input class="input" type="file" id="csig" accept="image/png,image/webp"></div>
+            <div class="field"><label>Stempel (opsional)</label><input class="input" type="file" id="cstp" accept="image/png,image/webp"></div></form>`,
+          buttons: [{ label: 'Batal' }, { label: 'Simpan', cls: 'primary', onClick: async (m) => {
+            const d = U.formData(U.$('form', m)); d.code = (d.code || '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
+            for (const [id, k] of [['#clogo', 'logo'], ['#csig', 'signature'], ['#cstp', 'stamp']]) { const f = U.$(id, m).files[0]; if (f) d[k] = (await U.fileToDataURL(f, 300, { inline: true })).data; }
+            Ops.saveCompany(d, c.id); U.toast('Perusahaan tersimpan', 'ok'); App.render();
+          } }] });
+        const brForm = (b = {}) => U.modal({ title: b.id ? `Ubah cabang — ${b.code}` : 'Tambah cabang', size: 'md',
+          body: `<form class="form-grid" style="grid-template-columns:1fr 1fr"><div class="field"><label>Nama cabang *</label><input class="input" name="name" value="${e(b.name || '')}" placeholder="mis. Cabang Tarakan"></div>
+            <div class="field"><label>Kode cabang *</label><input class="input" name="code" value="${e(b.code || '')}" placeholder="mis. TRK"></div>
+            <div class="field"><label>Milik perusahaan</label><select class="input" name="companyId">${Ops.companies().map(c => `<option value="${c.main ? '' : c.id}" ${(b.companyId || '') === (c.main ? '' : c.id) ? 'selected' : ''}>${e(c.name)}</option>`).join('')}</select></div>
+            <div class="field"><label>Telepon</label><input class="input" name="phone" value="${e(b.phone || '')}"></div>
+            <div class="field full"><label>Alamat</label><input class="input" name="address" value="${e(b.address || '')}"></div>
+            <div class="field"><label>Status</label><select class="input" name="status">${U.opt(['Aktif', 'Nonaktif'], b.status || 'Aktif')}</select></div></form>`,
+          buttons: [{ label: 'Batal' }, { label: 'Simpan', cls: 'primary', onClick: (m) => { const d = U.formData(U.$('form', m)); d.code = (d.code || '').toUpperCase().replace(/[^A-Z0-9-]/g, ''); Ops.saveBranch(d, b.id); U.toast('Cabang tersimpan', 'ok'); App.render(); } }] });
+        box.innerHTML = `<div class="alert info">Satu aplikasi dapat menangani <b>beberapa badan usaha</b> (mis. CV dan PT milik keluarga) dan <b>beberapa cabang</b>. Setiap faktur, pembayaran, pembelian dan pengeluaran dapat dipilih perusahaan & cabangnya. Kop dokumen, nomor dokumen (kode <code>{KODE}</code>, kode cabang <code>{CAB}</code>), rekening bank, laporan dan akuntansi mengikuti pilihan tersebut. Data pelanggan, barang dan pengguna dipakai bersama.</div>
+          <div class="grid g2" style="align-items:start">
+            <div class="card"><div class="card-h"><h3>Perusahaan / badan usaha</h3><button class="btn sm primary" id="addco" style="margin-left:auto">+ Tambah</button></div><div class="card-b" style="padding-top:4px">
+              ${Ops.allCompanies().map(c => `<div class="list-row"><div class="grow"><span class="t">${e(c.name)} ${c.main ? UI.pill('Utama') : c.status === 'Nonaktif' ? UI.pill('Nonaktif', 'b-draf') : ''}</span><div class="s">Kode ${e(c.code)} · ${e(c.city || '')}${c.npwp ? ' · NPWP ' + e(c.npwp) : ''}</div></div>${c.main ? '<a class="btn sm" href="#/pengaturan?tab=perusahaan">Ubah</a>' : `<button class="btn sm" data-eco="${c.id}">Ubah</button>`}</div>`).join('')}</div></div>
+            <div class="card"><div class="card-h"><h3>Cabang</h3><button class="btn sm primary" id="addbr" style="margin-left:auto">+ Tambah</button></div><div class="card-b" style="padding-top:4px">
+              ${DB.s.branches.map(b => `<div class="list-row"><div class="grow"><span class="t">${e(b.name)} ${b.status === 'Nonaktif' ? UI.pill('Nonaktif', 'b-draf') : ''}</span><div class="s">Kode ${e(b.code)} · ${e(Ops.coName(b.companyId))}${b.address ? ' · ' + e(b.address) : ''}</div></div><button class="btn sm" data-ebr="${b.id}">Ubah</button></div>`).join('') || '<p class="muted">Belum ada cabang. Semua transaksi tercatat di kantor pusat.</p>'}</div></div></div>`;
+        U.$('#addco').onclick = () => coForm();
+        U.$('#addbr').onclick = () => brForm();
+        U.$$('[data-eco]', box).forEach(b => b.onclick = () => coForm(DB.s.companies.find(c => c.id === b.dataset.eco)));
+        U.$$('[data-ebr]', box).forEach(b => b.onclick = () => brForm(DB.s.branches.find(x => x.id === b.dataset.ebr)));
+      }
+      if (tab === 'persediaan') {
+        const I = S.inventory || {};
+        box.innerHTML = `<div class="card"><div class="card-b"><form id="invf" class="form-grid" style="grid-template-columns:1fr">
+          <label class="check"><input type="checkbox" name="blockNegative" ${I.blockNegative ? 'checked' : ''}> <b>Tolak penerbitan faktur bila stok barang tidak cukup</b></label>
+          <span class="hint">Jika tidak dicentang, faktur tetap bisa terbit dan stok menjadi minus (ditandai merah di menu Persediaan) — berguna bila barang dipesan langsung dari pemasok.</span></form>
+          <div style="text-align:right;margin-top:12px"><button class="btn primary" id="saveinv">Simpan</button></div></div></div>`;
+        U.$('#saveinv').onclick = () => { const d = U.formData(U.$('#invf')); DB.tx(() => { S.inventory = { ...I, blockNegative: !!d.blockNegative }; DB.log('Ubah', 'Pengaturan', 'Persediaan', d.blockNegative ? 'Tolak stok minus' : 'Izinkan stok minus'); }); U.toast('Tersimpan', 'ok'); };
       }
       if (tab === 'kategori') {
         box.innerHTML = `<div class="card"><div class="card-b"><p class="muted" style="margin-top:0">Kategori usaha CV. METHA untuk barang dan jasa.</p>${DB.s.categories.map(c => `<div class="list-row"><input class="input" data-cat="${c.id}" value="${e(c.name)}"><span class="small muted" style="white-space:nowrap">${DB.s.products.filter(p => p.categoryId === c.id).length} item</span></div>`).join('')}

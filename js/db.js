@@ -4,8 +4,9 @@ const DB = (() => {
   const KEY = 'metha_penagihan_db_v1';
   const AUTO_KEY = 'metha_penagihan_autobackup_v1';
   const COLLECTIONS = ['users', 'bankAccounts', 'customers', 'categories', 'products', 'contracts', 'quotations', 'invoices', 'payments', 'allocations',
-    'receipts', 'openingBalances', 'creditNotes', 'refunds', 'expenses', 'recurring', 'dunning', 'auditLogs', 'notifLog', 'approvals', 'bankStatements', 'emailLog'];
-  const OPTIONAL = ['approvals', 'bankStatements', 'emailLog']; // koleksi baru: cadangan lama tanpa tabel ini tetap valid
+    'receipts', 'openingBalances', 'creditNotes', 'refunds', 'expenses', 'recurring', 'dunning', 'auditLogs', 'notifLog', 'approvals', 'bankStatements', 'emailLog',
+    'suppliers', 'purchases', 'supplierPayments', 'stockMoves', 'stockAdjustments', 'journals', 'accounts', 'companies', 'branches'];
+  const OPTIONAL = ['approvals', 'bankStatements', 'emailLog', 'suppliers', 'purchases', 'supplierPayments', 'stockMoves', 'stockAdjustments', 'journals', 'accounts', 'companies', 'branches']; // koleksi baru: cadangan lama tanpa tabel ini tetap valid
 
   // Hak akses (permission) — dapat dikonfigurasi di Manajemen Pengguna
   const PERMS = [
@@ -24,14 +25,22 @@ const DB = (() => {
     ['user.manage', 'Mengatur pengguna'],
     ['backup.manage', 'Cadangan database'],
     ['settings.manage', 'Mengubah pengaturan'],
+    ['purchase.manage', 'Mengelola pemasok & pembelian barang'],
+    ['purchase.pay', 'Membayar utang ke pemasok'],
+    ['stock.manage', 'Mengelola persediaan (stok opname)'],
+    ['accounting.view', 'Melihat akuntansi (jurnal, buku besar, neraca)'],
+    ['journal.manage', 'Membuat jurnal umum manual'],
   ];
+  // Hak baru yang diberikan otomatis ke peran bawaan saat database lama diperbarui
+  const NEW_PERM_DEFAULTS = { approve: ['admin', 'direktur'], 'purchase.manage': ['admin', 'direktur', 'keuangan'], 'purchase.pay': ['admin', 'direktur', 'keuangan'],
+    'stock.manage': ['admin', 'direktur', 'keuangan'], 'accounting.view': ['admin', 'direktur', 'keuangan'], 'journal.manage': ['admin', 'direktur', 'keuangan'] };
   const defaultRoles = () => {
     const all = Object.fromEntries(PERMS.map(p => [p[0], true]));
     const pick = (keys) => Object.fromEntries(PERMS.map(p => [p[0], keys.includes(p[0])]));
     return {
       admin: { name: 'Administrator', perms: all },
-      direktur: { name: 'Direktur', perms: pick(['dashboard.view', 'customer.add', 'invoice.draft', 'invoice.issue', 'payment.record', 'trx.cancel', 'approve', 'cost.view', 'report.view', 'master.edit', 'expense.record', 'audit.view']) },
-      keuangan: { name: 'Keuangan', perms: pick(['dashboard.view', 'customer.add', 'invoice.draft', 'invoice.issue', 'payment.record', 'cost.view', 'report.view', 'master.edit', 'expense.record']) },
+      direktur: { name: 'Direktur', perms: pick(['dashboard.view', 'customer.add', 'invoice.draft', 'invoice.issue', 'payment.record', 'trx.cancel', 'approve', 'cost.view', 'report.view', 'master.edit', 'expense.record', 'audit.view', 'purchase.manage', 'purchase.pay', 'stock.manage', 'accounting.view', 'journal.manage']) },
+      keuangan: { name: 'Keuangan', perms: pick(['dashboard.view', 'customer.add', 'invoice.draft', 'invoice.issue', 'payment.record', 'cost.view', 'report.view', 'master.edit', 'expense.record', 'purchase.manage', 'purchase.pay', 'stock.manage', 'accounting.view', 'journal.manage']) },
       operator: { name: 'Operator', perms: pick(['dashboard.view', 'customer.add', 'invoice.draft']) },
     };
   };
@@ -39,6 +48,7 @@ const DB = (() => {
   const DOC_TYPES = {
     INV: 'Faktur', KWT: 'Kwitansi', SPH: 'Surat penawaran', SP: 'Surat penagihan', BYR: 'Pembayaran', KTR: 'Kontrak',
     SA: 'Saldo awal piutang', KN: 'Nota koreksi', RFD: 'Pengembalian dana', PGL: 'Pengeluaran',
+    BLI: 'Pembelian', BYS: 'Pembayaran pemasok', OPN: 'Penyesuaian stok', JRN: 'Jurnal umum',
   };
   const defaultNumbering = () => Object.fromEntries(Object.keys(DOC_TYPES).map(k => [k, { fmt: `${k}/{KODE}/{YYYY}/{MM}/{N5}`, reset: 'bulanan' }]));
 
@@ -63,6 +73,7 @@ const DB = (() => {
     invoiceNote: 'Pembayaran dianggap sah apabila dana telah diterima pada rekening perusahaan. Mohon cantumkan nomor faktur pada berita transfer.',
     autoBackup: true,
     // Persetujuan direktur: faktur besar/diskon besar dan pembatalan transaksi perlu disetujui pemegang hak "approve"
+    inventory: { blockNegative: false },
     approval: { enabled: false, invoiceLimit: 50000000, discountPct: 10, cancel: true },
     // Email otomatis (mode online, melalui Brevo). Kunci API disimpan di Vault server, tidak di sini.
     email: { enabled: false, senderName: 'CV. METHA', senderEmail: '', replyTo: '', auto: false, stages: ['H-3', 'H', 'H+7'], bcc: false, appUrl: '' },
@@ -93,7 +104,7 @@ const DB = (() => {
     state.settings.approval = Object.assign(base.settings.approval, state.settings.approval || {});
     state.settings.email = Object.assign(base.settings.email, state.settings.email || {});
     state.roles = state.roles || defaultRoles();
-    Object.entries(state.roles).forEach(([id, r]) => PERMS.forEach(([k]) => { if (r.perms[k] === undefined) r.perms[k] = k === 'approve' ? (id === 'admin' || id === 'direktur') : false; }));
+    Object.entries(state.roles).forEach(([id, r]) => PERMS.forEach(([k]) => { if (r.perms[k] === undefined) r.perms[k] = NEW_PERM_DEFAULTS[k] ? NEW_PERM_DEFAULTS[k].includes(id) : false; }));
     if (!state.settings.verifySecret) state.settings.verifySecret = Crypto.randomSecret();
     state.sequences = state.sequences || {}; state.counters = state.counters || {}; state.notifReads = state.notifReads || {};
   }
@@ -180,34 +191,44 @@ const DB = (() => {
   const all = (c) => state[c];
 
   // ---------- Nomor dokumen otomatis (tidak pernah dipakai ulang) ----------
-  function formatNo(type, n, dateISO) {
+  // Kode perusahaan & cabang untuk penomoran (multi perusahaan / multi cabang)
+  function codesOf(doc) {
+    const co = doc && doc.companyId && doc.companyId !== 'utama' ? (state.companies || []).find(c => c.id === doc.companyId) : null;
+    const br = doc && doc.branchId ? (state.branches || []).find(b => b.id === doc.branchId) : null;
+    return { kode: (co && co.code) || state.settings.company.code || 'METHA', cab: (br && br.code) || 'PST', sep: co ? co.code + '|' : '' };
+  }
+  function formatNo(type, n, dateISO, doc) {
     const cfg = state.settings.numbering[type] || { fmt: `${type}/{KODE}/{YYYY}/{MM}/{N5}` };
     const [y, m] = (dateISO || U.today()).split('-');
-    return cfg.fmt.replace(/\{KODE\}/g, state.settings.company.code || 'METHA').replace(/\{YYYY\}/g, y).replace(/\{YY\}/g, y.slice(2))
+    const cd = codesOf(doc);
+    return cfg.fmt.replace(/\{KODE\}/g, cd.kode).replace(/\{CAB\}/g, cd.cab).replace(/\{YYYY\}/g, y).replace(/\{YY\}/g, y.slice(2))
       .replace(/\{MM\}/g, m).replace(/\{N(\d)\}/g, (_, w) => String(n).padStart(+w, '0')).replace(/\{N\}/g, String(n));
   }
-  function seqScope(type, dateISO) {
+  function seqScope(type, dateISO, doc) {
     const cfg = state.settings.numbering[type] || { reset: 'bulanan' };
     const [y, m] = (dateISO || U.today()).split('-');
-    return cfg.reset === 'tahunan' ? `${type}|${y}` : cfg.reset === 'tidak' ? `${type}|*` : `${type}|${y}-${m}`;
+    const cd = codesOf(doc);
+    const t = cd.sep + type + (/\{CAB\}/.test(cfg.fmt || '') ? '@' + cd.cab : '');
+    return cfg.reset === 'tahunan' ? `${t}|${y}` : cfg.reset === 'tidak' ? `${t}|*` : `${t}|${y}-${m}`;
   }
+  const NUMBERED = ['invoices', 'payments', 'receipts', 'quotations', 'contracts', 'dunning', 'openingBalances', 'creditNotes', 'refunds', 'expenses', 'purchases', 'supplierPayments', 'stockAdjustments', 'journals'];
   function existingNumbers() {
     const set = new Set();
-    ['invoices', 'payments', 'receipts', 'quotations', 'contracts', 'dunning', 'openingBalances', 'creditNotes', 'refunds', 'expenses'].forEach(c => state[c].forEach(x => x.no && set.add(x.no)));
+    NUMBERED.forEach(c => (state[c] || []).forEach(x => x.no && set.add(x.no)));
     (state.usedNumbers || []).forEach(n => set.add(n));
     return set;
   }
-  function nextNo(type, dateISO) {
-    const scope = seqScope(type, dateISO);
+  function nextNo(type, dateISO, doc) {
+    const scope = seqScope(type, dateISO, doc);
     const used = existingNumbers();
-    let n = (state.sequences[scope] || 0) + 1, no = formatNo(type, n, dateISO);
-    while (used.has(no)) { n++; no = formatNo(type, n, dateISO); }
+    let n = (state.sequences[scope] || 0) + 1, no = formatNo(type, n, dateISO, doc);
+    while (used.has(no)) { n++; no = formatNo(type, n, dateISO, doc); }
     state.sequences[scope] = n;
     state.usedNumbers = state.usedNumbers || [];
     state.usedNumbers.push(no); // nomor yang pernah terbit dicatat permanen
     return no;
   }
-  function previewNo(type, dateISO) { return formatNo(type, (state.sequences[seqScope(type, dateISO)] || 0) + 1, dateISO); }
+  function previewNo(type, dateISO, doc) { return formatNo(type, (state.sequences[seqScope(type, dateISO, doc)] || 0) + 1, dateISO, doc); }
 
   function nextCode(prefix, counterKey, width = 5) {
     state.counters[counterKey] = (state.counters[counterKey] || 0) + 1;

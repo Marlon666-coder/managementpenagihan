@@ -16,6 +16,7 @@
         <div class="field"><label>Nominal diterima (Rp) <span class="req">*</span></label><input class="input" name="amount" id="pa" data-money value="${U.toInt(pre.amount) || 0}" style="font-size:16px;font-weight:700"></div>
         <div class="field"><label>Metode pembayaran</label><select class="input" name="method" id="pm">${U.opt(METHODS, 'Transfer')}</select></div>
         <div class="field"><label>Rekening penerima</label><select class="input" name="bankAccountId" id="pb">${UI.bankOptions(pre.bankAccountId || (DB.s.bankAccounts.find(b => b.primary) || {}).id)}</select></div>
+        ${UI.scopeFields({})}
         <div class="field"><label>Nomor referensi bank</label><input class="input" name="ref" placeholder="No. transaksi / SP2D" value="${e(pre.ref || '')}"></div>
         <div class="field"><label>Bukti pembayaran (foto/PDF, maks. 2 MB)</label><input class="input" type="file" id="pp" accept="image/*,.pdf"></div>
         <div class="field full"><label>Catatan</label><input class="input" name="note" value="${e(pre.note || '')}"></div></form>
@@ -26,7 +27,10 @@
         U.bindMoney(m);
         const pc = U.$('#pc', m), pa = U.$('#pa', m);
         U.$('#pm', m).onchange = (ev) => { if (ev.target.value === 'Tunai') U.$('#pb', m).value = (DB.s.bankAccounts.find(b => b.cash) || {}).id || ''; };
-        const recs = () => Calc.receivables(pc.value).filter(r => r.outstanding > 0);
+        UI.bindScope(m);
+        const scCo = U.$('[data-sc-co]', m);
+        if (scCo) scCo.addEventListener('change', () => { Object.keys(alloc).forEach(k => delete alloc[k]); draw(); });
+        const recs = () => Calc.receivables(pc.value).filter(r => r.outstanding > 0 && (!scCo || (r.ref.companyId || '') === scCo.value));
         function draw() {
           const rs = recs();
           U.$('#al', m).innerHTML = !pc.value ? '<p class="muted">Pilih pelanggan terlebih dahulu.</p>' : rs.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Faktur / piutang</th><th>Tanggal</th><th>Jatuh tempo</th><th class="num">Nilai</th><th class="num">Sisa tagihan</th><th class="num" style="width:180px">Dibayar sekarang</th><th class="num">Sisa setelah bayar</th></tr></thead><tbody>
@@ -158,7 +162,7 @@
           const dt = UI.dataTable(box, {
             toolbar: `<select class="input" id="fm"><option value="">Semua metode</option>${U.opt(METHODS)}</select><select class="input" id="fb"><option value="">Semua rekening</option>${U.opt(DB.s.bankAccounts, '', 'id', b => b.bank)}</select>
               <select class="input" id="fst"><option value="">Semua status</option><option value="valid">Valid</option><option value="batal">Dibatalkan</option></select><input type="date" class="input" id="ff"><input type="date" class="input" id="ft">`,
-            rows: () => DB.s.payments.filter(p => (!f.m || p.method === f.m) && (!f.b || p.bankAccountId === f.b) && (!f.st || p.status === f.st) && (!f.from || p.date >= f.from) && (!f.to || p.date <= f.to)),
+            rows: () => DB.s.payments.filter(p => Ops.inScope(p) && (!f.m || p.method === f.m) && (!f.b || p.bankAccountId === f.b) && (!f.st || p.status === f.st) && (!f.from || p.date >= f.from) && (!f.to || p.date <= f.to)),
             search: p => `${p.no} ${Svc.custName(p.customerId)} ${p.ref} ${p.note}`, sort: 1, pageSize: 20, rowHref: p => '#/pembayaran/' + p.id,
             empty: 'Belum ada pembayaran', emptyHint: 'Setiap pembayaran yang dicatat otomatis dibuatkan kwitansi.', emptyIcon: 'pay', emptyAction: can ? 'Catat pembayaran' : '', onEmptyAction: () => paymentForm({}),
             columns: [

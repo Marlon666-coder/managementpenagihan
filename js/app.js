@@ -28,6 +28,11 @@ const ICONS = {
   menu: 'M3 12h18M3 6h18M3 18h18', moon: 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z', sun: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42',
   approve: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4',
   bank: 'M3 21h18M3 10h18M5 6l7-3 7 3M4 10v11M20 10v11M8 14v3M12 14v3M16 14v3',
+  truck: 'M1 4h14v12H1zM15 9h4l3 3v4h-7M5.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM18.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
+  store: 'M3 9l1.5-5h15L21 9M3 9h18v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM5 13v8h14v-8M10 21v-5h4v5',
+  stack: 'M12 2l9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 17l9 5 9-5',
+  book: 'M4 4a2 2 0 0 1 2-2h14v18H6a2 2 0 0 0-2 2zM4 20V4M8 6h8M8 10h8',
+  building: 'M4 21V3h11v18M15 9h5v12M8 7h3M8 11h3M8 15h3M2 21h20',
   logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
 };
 const icon = (n, size = 18) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS[n] || ''}"/></svg>`;
@@ -37,7 +42,8 @@ const MENU = [
   ['Data Master', [['pelanggan', 'Data Pelanggan', 'users'], ['barang', 'Data Barang', 'box'], ['jasa', 'Data Jasa', 'tool'], ['kontrak', 'Data Kontrak', 'file'], ['impor', 'Impor Excel', 'out', 'customer.add']]],
   ['Penagihan', [['penawaran', 'Penawaran Harga', 'doc'], ['faktur', 'Faktur Penagihan', 'inv'], ['berkala', 'Penagihan Berkala', 'repeat'], ['pembayaran', 'Pembayaran', 'pay'], ['kwitansi', 'Kwitansi', 'rcpt'], ['rekonsiliasi', 'Rekonsiliasi Bank', 'bank', 'payment.record']]],
   ['Piutang', [['piutang', 'Piutang Pelanggan', 'debt'], ['saldo-awal', 'Saldo Awal Piutang', 'open'], ['umur-piutang', 'Umur Piutang', 'clock'], ['surat-penagihan', 'Surat Penagihan', 'mail']]],
-  ['Keuangan', [['pengeluaran', 'Pengeluaran', 'out', 'expense.record'], ['laporan', 'Laporan', 'chart', 'report.view']]],
+  ['Pembelian & Stok', [['pemasok', 'Data Pemasok', 'store', 'purchase.manage'], ['pembelian', 'Pembelian', 'truck', 'purchase.manage'], ['utang', 'Utang Usaha', 'debt', 'purchase.manage'], ['persediaan', 'Persediaan', 'stack']]],
+  ['Keuangan', [['pengeluaran', 'Pengeluaran', 'out', 'expense.record'], ['akuntansi', 'Akuntansi', 'book', 'accounting.view'], ['laporan', 'Laporan', 'chart', 'report.view']]],
   ['Sistem', [['pengguna', 'Manajemen Pengguna', 'shield', 'user.manage'], ['riwayat', 'Riwayat Aktivitas', 'hist', 'audit.view'], ['pengaturan', 'Pengaturan', 'gear', 'settings.manage'], ['cadangan', 'Cadangan Database', 'db', 'backup.manage']]],
 ];
 
@@ -101,7 +107,7 @@ const UI = (() => {
         <td><button class="btn ghost sm" data-del type="button" title="Hapus baris">✕</button></td></tr>`;
     }
     function draw() {
-      el.innerHTML = `<datalist id="${dl}">${prods.map(p => `<option value="${e(p.name)}">${e(p.code)} · ${U.rp(p.price)} / ${e(p.unit)}</option>`).join('')}</datalist>
+      el.innerHTML = `<datalist id="${dl}">${prods.map(p => `<option value="${e(p.name)}">${e(p.code)} · ${U.rp(p[opts.priceField || 'price'] || 0)} / ${e(p.unit)}${opts.showStock && typeof Ops !== 'undefined' && Ops.tracked(p) ? ` · stok ${U.fmtN(Ops.stockOf(p.id))}` : ''}</option>`).join('')}</datalist>
         <div class="table-wrap"><table class="tbl items-tbl"><thead><tr><th>Uraian barang/jasa</th><th class="num">Jumlah</th><th>Satuan</th><th class="num">Harga satuan</th>${opts.noLineDisc ? '' : '<th>Potongan</th>'}<th class="num">Total</th><th></th></tr></thead>
         <tbody>${items.map(rowHTML).join('')}</tbody></table></div>
         <button class="btn sm" data-add type="button" style="margin-top:8px">+ Tambah baris</button>
@@ -121,7 +127,7 @@ const UI = (() => {
             if (f === 'desc') {
               items[i].desc = inp.value;
               const p = prods.find(x => x.name === inp.value);
-              if (p) { items[i].productId = p.id; items[i].unit = p.unit; items[i].price = p.price; U.$('[data-f=unit]', tr).value = p.unit; U.$('[data-f=price]', tr).value = U.fmtN(p.price); if (p.taxId && !opts.keepTax && items.length === 1) { st.taxId = p.taxId; const ts = U.$('[data-g=taxId]', el); if (ts) ts.value = p.taxId; } }
+              if (p) { const pr = U.toInt(p[opts.priceField || 'price']); items[i].productId = p.id; items[i].unit = p.unit; items[i].price = pr; U.$('[data-f=unit]', tr).value = p.unit; U.$('[data-f=price]', tr).value = U.fmtN(pr); if (p.taxId && !opts.keepTax && items.length === 1) { st.taxId = p.taxId; const ts = U.$('[data-g=taxId]', el); if (ts) ts.value = p.taxId; } }
               else items[i].productId = '';
             } else if (f === 'price') items[i].price = U.toInt(inp.value);
             else if (f === 'disc') items[i].disc = items[i].discType === '%' ? Math.min(100, U.num(inp.value)) : U.toInt(inp.value);
@@ -163,6 +169,21 @@ const UI = (() => {
     return { value, totals: () => Calc.totals(value()) };
   }
 
+  // Pilihan perusahaan & cabang di formulir (muncul bila ada lebih dari satu perusahaan / ada cabang)
+  function scopeFields(doc = {}) {
+    if (typeof Ops === 'undefined' || !Ops.multi()) return '';
+    const d = doc.id ? doc : { ...Ops.defaults(), ...Object.fromEntries(Object.entries(doc).filter(([, v]) => v)) };
+    const cos = Ops.companies(), brs = DB.s.branches.filter(b => b.status !== 'Nonaktif' || b.id === d.branchId);
+    const lock = !!(Auth.user() || {}).branchId;
+    return (cos.length > 1 ? `<div class="field"><label>Perusahaan</label><select class="input" name="companyId" data-sc-co ${lock ? 'disabled' : ''}>${cos.map(c => { const v = c.main ? '' : c.id; return `<option value="${v}" ${(d.companyId || '') === v ? 'selected' : ''}>${e(c.name)}</option>`; }).join('')}</select></div>` : '')
+      + (brs.length ? `<div class="field"><label>Cabang</label><select class="input" name="branchId" data-sc-br ${lock ? 'disabled' : ''}><option value="">Kantor pusat</option>${brs.map(b => `<option value="${b.id}" data-co="${b.companyId || ''}" ${d.branchId === b.id ? 'selected' : ''}>${e(b.name)}</option>`).join('')}</select></div>` : '')
+      + (lock ? `<input type="hidden" name="companyId" value="${e(d.companyId || '')}"><input type="hidden" name="branchId" value="${e(d.branchId || '')}">` : '');
+  }
+  function bindScope(root) {
+    const co = U.$('[data-sc-co]', root), br = U.$('[data-sc-br]', root);
+    if (br) br.addEventListener('change', () => { const o = br.selectedOptions[0]; if (co && o && o.value) co.value = o.dataset.co || ''; });
+    if (co && br) co.addEventListener('change', () => { const o = br.selectedOptions[0]; if (o && o.value && (o.dataset.co || '') !== co.value) br.value = ''; });
+  }
   const pill = (txt, cls = 'b-gold') => `<span class="badge ${cls}">${U.esc(txt)}</span>`;
   const kpi = (label, val, sub = '', cls = '') => `<div class="card kpi ${cls}"><div class="lbl">${label}</div><div class="val">${val}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
   const ask = (msg) => U.prompt(msg, 'Alasan', 'Tuliskan alasan…');
@@ -178,7 +199,7 @@ const UI = (() => {
       buttons: [{ label: 'Selesai', cls: 'primary', onClick: (m) => { if (!U.$('#rc-ok', m).checked) { U.toast('Centang konfirmasi bahwa kode sudah disimpan', 'err'); return false; } } }] });
   }
 
-  return { showRecovery, head, deny, dataTable, custOptions, bankOptions, taxOptions, itemsEditor, pill, kpi, ask };
+  return { showRecovery, head, deny, dataTable, custOptions, bankOptions, taxOptions, itemsEditor, pill, kpi, ask, scopeFields, bindScope };
 })();
 
 
@@ -326,6 +347,7 @@ const App = (() => {
       ['#/pelanggan?baru=1', 'Pelanggan', 'Tambah data pelanggan', 'users', 'customer.add'],
       ['#/penawaran?baru=1', 'Penawaran harga', 'Surat penawaran (SPH)', 'doc', 'invoice.draft'],
       ['#/pengeluaran?baru=1', 'Pengeluaran', 'Biaya operasional', 'out', 'expense.record'],
+      ['#/pembelian/baru', 'Pembelian', 'Barang/jasa dari pemasok', 'truck', 'purchase.manage'],
     ].filter(x => Auth.can(x[4]));
     root.innerHTML = `<div class="app ${mini ? 'mini' : ''}">
       <aside class="sidebar" aria-label="Menu utama"><div class="brand"><div class="brand-mark"><div class="logo has-img">${U.logoImg(co.logo)}</div><div>${U.esc(co.name)}<small>Manajemen Penagihan</small></div></div>
@@ -342,6 +364,7 @@ const App = (() => {
           <div class="title">${U.esc(page ? page.title : 'Halaman tidak ditemukan')}</div>
           <button class="search-trigger" id="search-btn" type="button" aria-label="Cari">${icon('search', 17)}<span class="st-txt">Cari pelanggan, faktur, menu…</span><kbd>Ctrl K</kbd></button>
           <div class="spacer"></div>
+          ${Ops.multi() ? (() => { const sc = Ops.scope(); const v = sc.b ? 'b:' + sc.b : sc.c ? 'c:' + sc.c : ''; return `<select class="input scope-sel" id="scope-sel" title="Perusahaan / cabang yang ditampilkan"><option value="">Semua perusahaan & cabang</option>${Ops.companies().length > 1 ? Ops.companies().map(c => `<option value="c:${c.id}" ${v === 'c:' + c.id ? 'selected' : ''}>${U.esc(c.name)}</option>`).join('') : ''}${DB.s.branches.filter(b => b.status !== 'Nonaktif').map(b => `<option value="b:${b.id}" ${v === 'b:' + b.id ? 'selected' : ''}>Cabang ${U.esc(b.name)}</option>`).join('')}</select>`; })() : ''}
           ${DB.mode === 'folder' || DB.mode === 'cloud' ? '<span class="save-pill" id="save-status"></span>' : '<a class="badge b-belum" href="#/cadangan" title="Data contoh tersimpan di browser">Mode demo</a>'}
           <span class="muted small" style="white-space:nowrap" id="clock"></span>
           <a href="#/notifikasi" class="btn ghost icon-btn bell" title="Notifikasi" aria-label="Notifikasi">${icon('bell', 19)}${notifCount ? `<span class="n">${notifCount > 99 ? '99+' : notifCount}</span>` : ''}</a>
@@ -363,6 +386,7 @@ const App = (() => {
     U.$('.backdrop').onclick = () => appEl.classList.remove('nav-open');
     U.$('#mini-btn').onclick = () => { localStorage.setItem('metha_mini', mini ? '0' : '1'); render(); };
     U.$('#logout-btn').onclick = () => Auth.logout('Anda telah keluar');
+    const ss = U.$('#scope-sel'); if (ss) ss.onchange = () => { const [k, id] = ss.value.split(':'); const b = k === 'b' ? DB.s.branches.find(x => x.id === id) : null; Ops.setScope(k === 'c' ? id : b ? (b.companyId || Ops.MAIN) : '', b ? b.id : ''); render(); };
     U.$('#theme-btn').onclick = () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('metha_theme', t); render(); };
     U.$('#search-btn').onclick = () => Palette.open();
     const cb = U.$('#create-btn'), cm = U.$('#create-menu');

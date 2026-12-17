@@ -92,34 +92,40 @@ const Docs = (() => {
   .rhead h2{margin:0;color:${c.primary};font-size:16px}
   `;
 
+  // Identitas perusahaan untuk dokumen yang sedang dibuat (multi perusahaan & cabang)
+  let CUR = null;
+  const CO = () => (typeof Ops !== 'undefined' ? Ops.companyOf(CUR) : DB.s.settings.company);
   function kop(title, no) {
-    const co = DB.s.settings.company;
-    const logo = `<img src="${co.logo || U.DEFAULT_LOGO.replace('-sm', '')}" alt="">`;
+    const co = CO();
+    const logo = co.logo || co.main !== false ? `<img src="${co.logo || U.DEFAULT_LOGO.replace('-sm', '')}" alt="">` : `<div style="width:64px;height:64px;border-radius:12px;background:var(--p,#0f2a4a);color:#c9a227;display:grid;place-items:center;font:800 26px sans-serif">${e((co.code || co.name || 'M').charAt(0))}</div>`;
     return `<div class="kop"><div class="logo">${logo}</div>
       <div class="co"><h1>${e(co.name)}</h1><div class="tag">${e(co.tagline || '')}</div>
-      <div class="ad">${e(co.address)}<br>Telp. ${e(co.phone)}${co.whatsapp ? ' · WA ' + e(co.whatsapp) : ''} · ${e(co.email)} · ${e(co.website)}<br>NPWP ${e(co.npwp)}${co.nib ? ' · NIB ' + e(co.nib) : ''}</div></div>
+      <div class="ad">${e(co.address)}<br>${[co.phone ? 'Telp. ' + e(co.phone) : '', co.whatsapp ? 'WA ' + e(co.whatsapp) : '', e(co.email || ''), e(co.website || '')].filter(Boolean).join(' · ')}${co.npwp || co.nib ? '<br>' : ''}${co.npwp ? 'NPWP ' + e(co.npwp) : ''}${co.nib ? ' · NIB ' + e(co.nib) : ''}${co.branch ? `<br><b>Cabang ${e(co.branch.name)}</b>${co.branch.address ? ': ' + e(co.branch.address) : ''}${co.branch.phone ? ' · Telp. ' + e(co.branch.phone) : ''}` : ''}</div></div>
       ${title ? `<div class="doc-title"><h2>${e(title)}</h2>${no ? `<div class="no">${e(no)}</div>` : ''}</div>` : ''}</div>`;
   }
   function signBlock(date, who, left = '') {
-    const co = DB.s.settings.company;
+    const co = CO();
     const name = who ? who.name : co.director, title = who ? who.title : (co.directorTitle || 'Direktur');
     return `<div class="sign"><div>${left}</div><div class="sig">${e(co.city || 'Balikpapan')}, ${U.dLong(date)}<br>Hormat kami,<br><b>${e(co.name)}</b>
       <div class="space">${co.stamp ? `<img class="stp" src="${co.stamp}" alt="">` : ''}${co.signature && !who?.noSign ? `<img class="ttd" src="${co.signature}" alt="">` : ''}</div>
       <div class="nm">${e(name)}</div><div class="muted">${e(title)}</div></div></div>`;
   }
   function footer(extra = '') {
-    const co = DB.s.settings.company;
+    const co = CO();
     return `<div class="foot"><div class="band"><div><b>Terima kasih atas kepercayaan Anda.</b><br>Pertanyaan terkait dokumen ini: ${e(co.phone)} · ${e(co.email)}</div><div class="r">${e(co.website)}</div></div>
       ${extra ? `<div class="legal">${extra}</div>` : ''}</div>`;
   }
   const bankInfo = () => {
-    const list = DB.s.bankAccounts.filter(b => b.active && !b.cash);
+    const cid = (CUR && CUR.companyId) || '';
+    const all = DB.s.bankAccounts.filter(b => b.active && !b.cash), own = all.filter(b => (b.companyId || '') === cid);
+    const list = own.length ? own : (cid ? [] : all);
     return list.length ? `<div class="box"><h4>Informasi Pembayaran</h4>${list.map(b => `<div><b>${e(b.bank)}</b> · ${e(b.number)}<br><span class="muted">a.n. ${e(b.holder)}${b.branch ? ' — ' + e(b.branch) : ''}</span></div>`).join('<div style="height:4px"></div>')}</div>` : '';
   };
   const wrap = (title, pages, land) => `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>${e(title)}</title><link rel="stylesheet" href="css/doc-fonts.css"><style>${css(DB.s.settings.docColor)}</style></head><body>${pages.map(p => `<div class="page${land ? ' land' : ''}">${p}</div>`).join('')}</body></html>`;
 
   // ---------- Faktur ----------
   function invoiceHTML(inv) {
+    CUR = inv;
     const c = DB.get('customers', inv.customerId) || {};
     const t = Calc.totals(inv);
     const st = Calc.invoiceStatus(inv);
@@ -183,6 +189,7 @@ const Docs = (() => {
 
   // ---------- Kwitansi ----------
   function receiptHTML(p) {
+    CUR = p;
     const c = DB.get('customers', p.customerId) || {};
     const k = DB.s.receipts.find(r => r.paymentId === p.id);
     const allocs = DB.s.allocations.filter(a => a.paymentId === p.id);
@@ -213,6 +220,7 @@ const Docs = (() => {
 
   // ---------- Surat penawaran ----------
   function quotationHTML(q) {
+    CUR = q;
     const c = DB.get('customers', q.customerId) || {};
     const t = Calc.totals(q);
     const tax = DB.s.settings.taxes.find(x => x.id === q.taxId);
@@ -222,7 +230,7 @@ const Docs = (() => {
         <div><p>Kepada Yth.<br><b>${e(c.pic || c.name)}</b><br>${e(c.name)}<br>${e(c.address || '')}</p></div>
         <div class="kv" style="align-self:start"><span>Nomor</span><b>${e(q.no)}</b><span>Tanggal</span><span>${U.dLong(q.date)}</span><span>Berlaku s.d.</span><b>${U.dLong(q.validUntil)}</b><span>Perihal</span><span>${e(q.subject || 'Penawaran Harga')}</span></div>
       </div>
-      <div class="letter"><p>Dengan hormat,</p><p>Bersama surat ini, ${e(DB.s.settings.company.name)} bermaksud mengajukan penawaran harga untuk kebutuhan ${e(c.name)} dengan rincian sebagai berikut:</p></div>
+      <div class="letter"><p>Dengan hormat,</p><p>Bersama surat ini, ${e(CO().name)} bermaksud mengajukan penawaran harga untuk kebutuhan ${e(c.name)} dengan rincian sebagai berikut:</p></div>
       <table class="it"><thead><tr><th class="c">No</th><th>Uraian</th><th class="c">Jumlah</th><th>Satuan</th><th class="r">Harga satuan</th><th class="r">Potongan</th><th class="r">Total</th></tr></thead><tbody>${rows}</tbody></table>
       <div class="sec two" style="grid-template-columns:1.15fr 1fr;align-items:start">
         <div style="display:flex;flex-direction:column;gap:10px"><div class="terb"><b>Terbilang</b>${e(U.terbilang(t.total))}</div>
@@ -237,6 +245,7 @@ const Docs = (() => {
 
   // ---------- Surat penagihan ----------
   function dunningHTML(sp) {
+    CUR = sp;
     const c = DB.get('customers', sp.customerId) || {};
     const rows = sp.items.map((r, i) => `<tr><td class="c">${i + 1}</td><td>${e(r.no)}</td><td>${U.d(r.date)}</td><td>${U.d(r.dueDate)}</td><td class="r">${U.rp(r.total)}</td><td class="r">${U.rp(r.paid)}</td><td class="r"><b>${U.rp(r.outstanding)}</b></td><td class="c">${r.late > 0 ? r.late + ' hari' : '-'}</td></tr>`).join('');
     const tone = { 'Surat Penagihan I': 'Kami ingin mengingatkan bahwa berdasarkan catatan kami, masih terdapat tagihan yang belum diselesaikan', 'Surat Penagihan II': 'Menindaklanjuti surat penagihan kami sebelumnya, hingga saat ini kami belum menerima pelunasan atas tagihan', 'Surat Penagihan III': 'Merupakan pemberitahuan terakhir, bersama ini kami sampaikan kembali bahwa masih terdapat tunggakan' }[sp.level] || 'Bersama ini kami sampaikan rincian tagihan';
@@ -258,6 +267,7 @@ const Docs = (() => {
 
   // ---------- Laporan generik ----------
   function reportHTML(r) {
+    CUR = r.companyId ? { companyId: r.companyId } : null;
     const head = r.columns.map(c => `<th class="${c.num ? 'r' : ''}">${e(c.label)}</th>`).join('');
     const cell = (c, row) => { const v = row[c.key]; return `<td class="${c.num ? 'r' : ''}">${c.money ? (v === '' || v == null ? '' : U.rpS(v)) : c.date ? U.d(v) : e(v ?? '')}</td>`; };
     const body = r.rows.map(row => `<tr>${r.columns.map(c => cell(c, row)).join('')}</tr>`).join('') || `<tr><td colspan="${r.columns.length}" style="text-align:center;padding:20px" class="muted">Tidak ada data</td></tr>`;
@@ -265,7 +275,7 @@ const Docs = (() => {
     return `${kop('')}<div class="rhead"><div><h2>${e(r.title)}</h2><div class="muted">${e(r.subtitle || '')}</div></div><div class="muted small r">Dicetak: ${U.nowWita()} WITA<br>Oleh: ${e(Auth.user()?.name || '-')}</div></div>
       ${r.summary ? `<div class="sec two" style="grid-template-columns:repeat(${Math.min(4, r.summary.length)},1fr)">${r.summary.map(s => `<div class="box"><h4>${e(s.label)}</h4><div class="big">${e(s.value)}</div></div>`).join('')}</div>` : ''}
       <table class="rk"><thead><tr>${head}</tr></thead><tbody>${body}</tbody>${foot}</table>
-      <div class="foot"><div class="legal">${e(DB.s.settings.company.name)} — ${e(r.title)}</div></div>`;
+      <div class="foot"><div class="legal">${e(CO().name)} — ${e(r.title)}</div></div>`;
   }
 
   // ---------- Pratinjau, cetak, unduh PDF, bagikan ----------
@@ -343,7 +353,26 @@ const Docs = (() => {
     const text = `Yth. ${c.pic || c.name},\n\n${sp.level} (${sp.no}): masih terdapat tagihan yang belum diselesaikan sebesar ${U.rp(sp.total)} untuk ${sp.items.length} faktur. Mohon diselesaikan paling lambat ${U.d(sp.deadline)}.\n\nTerima kasih.\n${DB.s.settings.company.name}`;
     return preview(`Surat Penagihan ${sp.no}`, dunningHTML(sp), { filename: `Surat Penagihan ${sp.no.replace(/\//g, '-')}`, share: { wa: c.wa, email: c.email, subject: `${sp.level} — ${DB.s.settings.company.name}`, text } });
   }
+  // ---------- Bukti pembelian / pesanan pembelian ----------
+  function purchaseHTML(pu) {
+    CUR = pu;
+    const s = DB.s.suppliers.find(x => x.id === pu.supplierId) || {};
+    const t = Calc.totals(pu), no = pu.no || pu.draftNo;
+    const rows = pu.items.map((it, i) => `<tr><td class="c">${i + 1}</td><td><b>${e(it.desc)}</b></td><td class="c">${U.fmtN(it.qty)}</td><td>${e(it.unit)}</td><td class="r">${U.rp(it.price)}</td><td class="r">${t.lines[i].disc ? U.rp(t.lines[i].disc) : '-'}</td><td class="r"><b>${U.rp(t.lines[i].net)}</b></td></tr>`).join('');
+    const r = pu.status === 'diterima' ? Ops.payable(pu) : null;
+    const wm = pu.status === 'draf' ? '<div class="wm">DRAF</div>' : pu.status === 'batal' ? '<div class="wm batal">DIBATALKAN</div>' : r && r.outstanding <= 0 ? '<div class="wm lunas">LUNAS</div>' : '';
+    return `${wm}${kop(pu.status === 'draf' ? 'PESANAN PEMBELIAN' : 'BUKTI PEMBELIAN', no)}
+      <div class="sec two"><div class="box"><h4>Pemasok</h4><div class="big">${e(s.name || '-')}</div>${s.pic ? `<div>u.p. ${e(s.pic)}</div>` : ''}<div class="muted">${e(s.address || '')}${s.city ? ', ' + e(s.city) : ''}</div>${s.phone ? `<div class="muted">Telp. ${e(s.phone)}</div>` : ''}${s.npwp ? `<div class="muted">NPWP ${e(s.npwp)}</div>` : ''}</div>
+        <div class="box"><h4>Informasi pembelian</h4><div class="kv"><span>Nomor</span><b>${e(no)}</b><span>Tanggal</span><span>${U.dLong(pu.date)}</span><span>Jatuh tempo bayar</span><b>${pu.dueDate ? U.dLong(pu.dueDate) : '-'}</b>${pu.supplierRef ? `<span>No. nota pemasok</span><span>${e(pu.supplierRef)}</span>` : ''}</div></div></div>
+      <table class="it"><thead><tr><th class="c" style="width:28px">No</th><th>Uraian barang / jasa</th><th class="c">Jumlah</th><th>Satuan</th><th class="r">Harga satuan</th><th class="r">Potongan</th><th class="r">Total</th></tr></thead><tbody>${rows}</tbody></table>
+      <div class="sec two" style="grid-template-columns:1.15fr 1fr;align-items:start">
+        <div style="display:flex;flex-direction:column;gap:10px"><div class="terb"><b>Terbilang</b>${e(U.terbilang(pu.total))}</div>${pu.note ? `<div class="box"><h4>Catatan</h4>${e(pu.note)}</div>` : ''}</div>
+        <div><table class="sum"><tr><td>Subtotal</td><td class="r">${U.rp(t.gross)}</td></tr>${t.discount ? `<tr><td>Potongan harga</td><td class="r">- ${U.rp(t.discount)}</td></tr>` : ''}${t.tax ? `<tr><td>PPN (${U.num(pu.taxRate)}%)</td><td class="r">${U.rp(t.tax)}</td></tr>` : ''}${t.extra ? `<tr><td>${e(pu.extraLabel || 'Biaya tambahan')}</td><td class="r">${U.rp(t.extra)}</td></tr>` : ''}
+          <tr class="tot"><td>TOTAL PEMBELIAN</td><td class="r">${U.rp(pu.total)}</td></tr>${r ? `<tr><td>Sudah dibayar</td><td class="r">${U.rp(r.paid)}</td></tr><tr class="acc"><td>Sisa utang</td><td class="r">${U.rp(r.outstanding)}</td></tr>` : ''}</table></div></div>
+      ${signBlock(pu.date, null, `<div class="muted">Pemasok,</div><div style="height:70px"></div><div class="nm">${e(s.pic || s.name || '')}</div>`)}`;
+  }
+  const purchase = (pu) => preview(`Pembelian ${pu.no || pu.draftNo}`, purchaseHTML(pu), { filename: `Pembelian ${(pu.no || pu.draftNo).replace(/\//g, '-')}` });
   const report = (r) => preview(r.title, reportHTML(r), { filename: r.title + ' ' + U.today(), landscape: r.columns.length > 7 });
 
-  return { invoice, receipt, quotation, dunning, report, invoiceHTML, verifyCode, verifyURL, loadScript, qrSVG };
+  return { invoice, receipt, quotation, dunning, report, purchase, invoiceHTML, verifyCode, verifyURL, loadScript, qrSVG };
 })();

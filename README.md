@@ -184,6 +184,11 @@ python -m http.server 8000   # lalu buka http://localhost:8000
 | + | Persetujuan Direktur | Faktur di atas batas nilai/diskon dan pembatalan faktur/pembayaran diajukan staf, lalu disetujui atau ditolak direktur. Aturan yang sama ditegakkan di server |
 | + | Rekonsiliasi Bank | Impor mutasi rekening Excel/CSV (BCA, Mandiri, BRI, BNI, dll.), pencocokan otomatis dengan pembayaran, catat pembayaran langsung dari mutasi, daftar pembayaran yang tidak ada di mutasi |
 | + | Email otomatis | Pengingat jatuh tempo (H-7 s.d. H+30) terkirim otomatis setiap pukul 08.00 WITA, kirim tagihan dari halaman faktur, riwayat & status pengiriman (mode online + Brevo) |
+| + | Pemasok & Pembelian | Data pemasok, pesanan/bukti pembelian (PDF), terima barang → stok bertambah & utang tercatat, pembatalan dengan pengembalian stok |
+| + | Utang Usaha | Utang ke pemasok per pemasok & per pembelian, umur utang, pembayaran ke pemasok (sebagian/lunas), pengingat jatuh tempo |
+| + | Persediaan | Stok dihitung dari mutasi (pembelian masuk, faktur keluar, batal faktur kembali), harga pokok rata-rata, stok minimum & peringatan, kartu stok, stok opname, saldo awal stok, per cabang |
+| + | Akuntansi | Jurnal otomatis dari semua transaksi + jurnal umum manual, bagan akun, buku besar, neraca saldo, laba rugi, neraca (selalu seimbang), ekspor PDF/Excel |
+| + | Multi perusahaan & cabang | Beberapa badan usaha dan cabang dalam satu aplikasi: kop dokumen, nomor dokumen (`{KODE}`, `{CAB}`), rekening, laporan dan akuntansi per perusahaan/cabang; pengguna dapat ditugaskan ke cabang |
 | 21 | Cadangan Database | Unduh cadangan (checksum SHA-256), **uji pemulihan**, pulihkan, cadangan otomatis harian (5 terakhir) |
 
 **Penomoran otomatis**: `INV/METHA/2026/12/00001`, `KWT/…`, `SPH/…`, `SP/…`, `BYR/…`, `KTR/…`. Nomor yang pernah terbit tidak pernah dipakai ulang, walaupun dokumennya dibatalkan. Format dan periode pengulangan diatur administrator.

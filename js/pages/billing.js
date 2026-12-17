@@ -15,10 +15,11 @@
         <div class="field" style="grid-column:span 2"><label>Pelanggan <span class="req">*</span></label><select class="input" name="customerId">${UI.custOptions(q.customerId)}</select></div>
         <div class="field"><label>Tanggal</label><input class="input" type="date" name="date" value="${e(q.date || U.today())}"></div>
         <div class="field"><label>Berlaku sampai</label><input class="input" type="date" name="validUntil" value="${e(q.validUntil || U.addDays(U.today(), 14))}"></div>
+        ${UI.scopeFields(q)}
         <div class="field"><label>Perihal</label><input class="input" name="subject" value="${e(q.subject || 'Penawaran Harga')}"></div>
         <div class="field full"><div id="items"></div></div>
         <div class="field full"><label>Syarat & ketentuan / catatan</label><textarea class="input" name="notes" rows="3">${e(q.notes || 'Harga sudah termasuk ongkos kirim dalam kota.\nPembayaran 30 hari setelah BAST.')}</textarea></div></form>`,
-      onOpen: (m) => { ed = UI.itemsEditor(U.$('#items', m), q); },
+      onOpen: (m) => { ed = UI.itemsEditor(U.$('#items', m), q); UI.bindScope(m); },
       buttons: [{ label: 'Batal' }, { label: 'Simpan', cls: 'primary', onClick: (m) => { const s = Svc.saveQuotation({ ...U.formData(U.$('form', m)), ...ed.value() }, q.id); U.toast('Penawaran tersimpan', 'ok'); onSaved && onSaved(s); } }],
     });
   }
@@ -29,7 +30,7 @@
       el.innerHTML = UI.head('Penawaran Harga', 'Pembuatan surat penawaran harga (SPH)', can ? '<button class="btn primary" id="add">+ Buat penawaran</button>' : '') + '<div id="dt"></div>';
       const dt = UI.dataTable(U.$('#dt'), {
         empty: 'Belum ada penawaran', emptyHint: 'Buat surat penawaran harga lalu ubah menjadi faktur saat disetujui.', emptyIcon: 'doc', emptyAction: can ? 'Buat penawaran' : '', onEmptyAction: () => U.$('#add').click(),
-        rows: () => DB.s.quotations.slice(), search: q => `${q.no} ${Svc.custName(q.customerId)} ${q.subject}`, sort: 1,
+        rows: () => DB.s.quotations.filter(x => Ops.inScope(x)), search: q => `${q.no} ${Svc.custName(q.customerId)} ${q.subject}`, sort: 1,
         columns: [
           { label: 'Nomor', render: q => `<b>${e(q.no)}</b>`, sortVal: q => q.no },
           { label: 'Tanggal', render: q => U.d(q.date), sortVal: q => q.date },
@@ -64,7 +65,7 @@
       toolbar: `<select class="input" id="f-st">${statOpts.map(([k, l]) => `<option value="${k}" ${k === f.st ? 'selected' : ''}>${l}</option>`).join('')}</select>
         <select class="input" id="f-c" style="max-width:240px">${UI.custOptions(f.cust, false, 'Semua pelanggan')}</select>
         <input type="date" class="input" id="f-from" title="Dari tanggal"><input type="date" class="input" id="f-to" title="Sampai tanggal">`,
-      rows: () => DB.s.invoices.map(i => ({ i, st: Calc.invoiceStatus(i), r: i.status === 'terbit' ? Calc.recInv(i) : null }))
+      rows: () => DB.s.invoices.filter(i => Ops.inScope(i)).map(i => ({ i, st: Calc.invoiceStatus(i), r: i.status === 'terbit' ? Calc.recInv(i) : null }))
         .filter(x => (!f.st || x.st === f.st) && (!f.cust || x.i.customerId === f.cust) && (!f.from || x.i.date >= f.from) && (!f.to || x.i.date <= f.to)),
       search: x => `${x.i.no || x.i.draftNo} ${Svc.custName(x.i.customerId)} ${x.i.contractNo || ''} ${x.i.period || ''} ${x.i.orderNo || ''}`,
       placeholder: 'Cari nomor, pelanggan, kontrak…', sort: 1, pageSize: 20, rowHref: x => '#/faktur/' + x.i.id,
@@ -105,6 +106,7 @@
           <div class="field"><label>Nomor kontrak/SPK</label><input class="input" name="contractNo" id="ktrno" value="${e(inv.contractNo || '')}"></div>
           <div class="field"><label>Nomor pesanan</label><input class="input" name="orderNo" value="${e(inv.orderNo || '')}"></div>
           <div class="field"><label>Nomor BAST</label><input class="input" name="bastNo" value="${e(inv.bastNo || '')}"></div>
+          ${UI.scopeFields(inv)}
         </div></div>
         <div class="card"><div class="card-h"><h3>Ringkasan pelanggan</h3></div><div class="card-b" id="cust-info"><p class="muted">Pilih pelanggan untuk melihat saldo utang.</p></div></div>
       </div>
@@ -120,7 +122,8 @@
       </div></form>`;
     let total = 0;
     const cs = U.$('#cust'), ks = U.$('#ktr');
-    const ed = UI.itemsEditor(U.$('#items'), inv, { onChange: (t) => { total = t.total; const lt = U.$('#live-total'); if (lt) lt.textContent = U.rp(t.total); info(); } });
+    UI.bindScope(U.$('#inv-form'));
+    const ed = UI.itemsEditor(U.$('#items'), inv, { showStock: true, onChange: (t) => { total = t.total; const lt = U.$('#live-total'); if (lt) lt.textContent = U.rp(t.total); info(); } });
     function fillContracts() {
       const list = DB.s.contracts.filter(k => k.customerId === cs.value && k.status !== 'Dibatalkan');
       ks.innerHTML = U.opt(list, inv.contractId, 'id', k => `${k.no} — ${k.title}`, '— Tidak ada —');

@@ -94,9 +94,10 @@ const Svc = (() => {
         ((inv.recurringId && x.recurringId === inv.recurringId) || (inv.contractId && x.contractId === inv.contractId)));
       if (dup) err(`Faktur untuk kontrak dan periode yang sama sudah ada (${dup.no})`);
     }
-    inv.no = DB.nextNo('INV', inv.date);
+    inv.no = DB.nextNo('INV', inv.date, inv);
     inv.status = 'terbit'; inv.issuedAt = U.nowISO(); inv.issuedBy = me().username;
     if (!inv.dueDate) inv.dueDate = inv.date;
+    if (typeof Ops !== 'undefined') Ops.onInvoiceIssued(inv);
     DB.log('Terbitkan', 'Faktur', inv.no, `${custName(inv.customerId)} · ${U.rp(inv.total)}`);
   }
   const issueInvoice = (id) => DB.tx(() => { const inv = DB.get('invoices', id); issueInner(inv); return inv; });
@@ -117,6 +118,7 @@ const Svc = (() => {
     const inv = DB.get('invoices', id);
     cancelInvoiceCheck(inv);
     inv.status = 'batal'; inv.cancelReason = reason; inv.cancelledAt = U.nowISO(); inv.cancelledBy = me().username;
+    if (typeof Ops !== 'undefined') Ops.onInvoiceCancelled(inv);
     DB.log('Batalkan', 'Faktur', inv.no, `Alasan: ${reason}`);
   }
   function cancelInvoice(id, reason) {
@@ -146,19 +148,22 @@ const Svc = (() => {
     if (totalAlloc > amount) err('Total alokasi melebihi nominal pembayaran');
     return DB.tx(st => {
       const recs = Calc.receivables(d.customerId);
+      const cos = new Set(allocs.map(a => { const x = recs.find(y => y.type === a.type && y.id === a.id); return x ? (x.ref.companyId || 'utama') : ''; }));
+      if (cos.size > 1) err('Satu pembayaran hanya untuk tagihan dari satu perusahaan. Pisahkan pembayarannya.');
+      if (cos.size === 1 && !d.companyId) d.companyId = [...cos][0] === 'utama' ? '' : [...cos][0];
       allocs.forEach(a => {
         const r = recs.find(x => x.type === a.type && x.id === a.id);
         if (!r) err('Faktur/piutang yang dialokasikan tidak valid');
         if (a.amount > r.outstanding) err(`Alokasi ke ${r.no} melebihi sisa tagihan (${U.rp(r.outstanding)})`);
       });
       const p = {
-        id: U.uid(), no: DB.nextNo('BYR', d.date), date: d.date, customerId: d.customerId, amount, method: d.method || 'Transfer', bankAccountId: d.bankAccountId || '',
+        id: U.uid(), no: DB.nextNo('BYR', d.date, d), date: d.date, customerId: d.customerId, amount, method: d.method || 'Transfer', bankAccountId: d.bankAccountId || '',
         ref: d.ref || '', proof: d.proof || null, note: d.note || '', kind: totalAlloc === 0 ? 'Uang muka' : (totalAlloc < amount ? 'Pembayaran + kelebihan' : 'Pembayaran'),
-        receivedBy: me().name, status: 'valid', createdAt: U.nowISO(),
+        receivedBy: me().name, status: 'valid', createdAt: U.nowISO(), companyId: d.companyId || '', branchId: d.branchId || '',
       };
       st.payments.push(p);
       allocs.forEach(a => st.allocations.push({ id: U.uid(), paymentId: p.id, targetType: a.type, targetId: a.id, amount: a.amount, date: d.date, createdAt: U.nowISO() }));
-      const k = { id: U.uid(), no: DB.nextNo('KWT', d.date), paymentId: p.id, date: d.date, status: 'valid' };
+      const k = { id: U.uid(), no: DB.nextNo('KWT', d.date, d), paymentId: p.id, date: d.date, status: 'valid' };
       st.receipts.push(k); p.receiptId = k.id;
       st.notifLog.unshift({ id: U.uid(), at: U.nowISO(), type: 'bayar', title: 'Pembayaran diterima', msg: `${custName(p.customerId)} membayar ${U.rp(amount)} (${p.no})`, link: '#/pembayaran/' + p.id });
       DB.log('Tambah', 'Pembayaran', p.no, `${custName(p.customerId)} · ${U.rp(amount)}${amount > totalAlloc ? ` · saldo kredit ${U.rp(amount - totalAlloc)}` : ''}`);
@@ -211,7 +216,7 @@ const Svc = (() => {
     if (amount <= 0) err('Nominal pengembalian harus lebih dari 0');
     if (amount > Calc.customerCredit(d.customerId)) err('Nominal melebihi saldo kredit pelanggan');
     return DB.tx(st => {
-      const r = { id: U.uid(), no: DB.nextNo('RFD', d.date), date: d.date, customerId: d.customerId, amount, method: d.method, bankAccountId: d.bankAccountId, note: d.note, status: 'valid', by: me().username, createdAt: U.nowISO() };
+      const r = { id: U.uid(), no: DB.nextNo('RFD', d.date, d), date: d.date, customerId: d.customerId, amount, method: d.method, bankAccountId: d.bankAccountId, note: d.note, status: 'valid', by: me().username, createdAt: U.nowISO(), companyId: d.companyId || '', branchId: d.branchId || '' };
       st.refunds.push(r);
       DB.log('Tambah', 'Pengembalian dana', r.no, `${custName(d.customerId)} · ${U.rp(amount)}`);
       return r;
@@ -225,7 +230,7 @@ const Svc = (() => {
     return DB.tx(st => {
       const rec = d.targetType === 'INV' ? Calc.recInv(DB.get('invoices', d.targetId)) : Calc.recOB(DB.get('openingBalances', d.targetId));
       if (amount > rec.outstanding) err(`Nominal melebihi sisa tagihan (${U.rp(rec.outstanding)})`);
-      const c = { id: U.uid(), no: DB.nextNo('KN', d.date), date: d.date, customerId: rec.customerId, targetType: d.targetType, targetId: d.targetId, targetNo: rec.no, amount, reason: d.reason, status: 'valid', by: me().username, createdAt: U.nowISO() };
+      const c = { id: U.uid(), no: DB.nextNo('KN', d.date, rec.ref), date: d.date, companyId: rec.ref.companyId || '', branchId: rec.ref.branchId || '', customerId: rec.customerId, targetType: d.targetType, targetId: d.targetId, targetNo: rec.no, amount, reason: d.reason, status: 'valid', by: me().username, createdAt: U.nowISO() };
       st.creditNotes.push(c);
       DB.log('Koreksi', 'Nota koreksi tagihan', c.no, `${rec.no} · ${U.rp(amount)} · ${d.reason}`);
       return c;
@@ -244,7 +249,7 @@ const Svc = (() => {
         DB.log('Ubah', 'Saldo awal piutang', o.no, custName(o.customerId), DB.diff(before, o, Object.keys(d)));
         return o;
       }
-      const o = { id: U.uid(), no: DB.nextNo('SA', d.date), status: 'valid', createdAt: U.nowISO(), by: me().username, ...d, amount: U.toInt(d.amount) };
+      const o = { id: U.uid(), no: DB.nextNo('SA', d.date, d), status: 'valid', createdAt: U.nowISO(), by: me().username, ...d, amount: U.toInt(d.amount) };
       st.openingBalances.push(o);
       DB.log('Tambah', 'Saldo awal piutang', o.no, `${custName(o.customerId)} · ${U.rp(o.amount)}`);
       return o;
@@ -272,7 +277,7 @@ const Svc = (() => {
         DB.log('Ubah', 'Kontrak', c.no, c.title, DB.diff(before, c, ['title', 'start', 'end', 'value', 'status', 'spkNo']));
         return c;
       }
-      const c = { id: U.uid(), no: DB.nextNo('KTR', d.start || U.today()), status: 'Aktif', createdAt: U.nowISO(), ...d };
+      const c = { id: U.uid(), no: DB.nextNo('KTR', d.start || U.today(), d), status: 'Aktif', createdAt: U.nowISO(), ...d };
       st.contracts.push(c);
       DB.log('Tambah', 'Kontrak', c.no, `${custName(c.customerId)} · ${c.title}`);
       return c;
@@ -290,7 +295,7 @@ const Svc = (() => {
         DB.log('Ubah', 'Penawaran', q.no, custName(q.customerId), DB.diff(before, q, ['date', 'validUntil', 'total', 'status']));
         return q;
       }
-      const q = { id: U.uid(), no: DB.nextNo('SPH', data.date), status: 'Draf', createdAt: U.nowISO(), createdBy: me().username, ...data };
+      const q = { id: U.uid(), no: DB.nextNo('SPH', data.date, data), status: 'Draf', createdAt: U.nowISO(), createdBy: me().username, ...data };
       st.quotations.push(q);
       DB.log('Tambah', 'Penawaran', q.no, `${custName(q.customerId)} · ${U.rp(q.total)}`);
       return q;
@@ -381,7 +386,7 @@ const Svc = (() => {
     if (U.toInt(d.amount) <= 0) err('Nominal harus lebih dari 0');
     return DB.tx(st => {
       if (id) { const e = DB.get('expenses', id); const before = { ...e }; Object.assign(e, d, { amount: U.toInt(d.amount) }); DB.log('Ubah', 'Pengeluaran', e.no, e.desc, DB.diff(before, e, ['date', 'category', 'desc', 'amount'])); return e; }
-      const e = { id: U.uid(), no: DB.nextNo('PGL', d.date), status: 'valid', by: me().username, createdAt: U.nowISO(), ...d, amount: U.toInt(d.amount) };
+      const e = { id: U.uid(), no: DB.nextNo('PGL', d.date, d), status: 'valid', by: me().username, createdAt: U.nowISO(), ...d, amount: U.toInt(d.amount) };
       st.expenses.push(e);
       DB.log('Tambah', 'Pengeluaran', e.no, `${e.desc} · ${U.rp(e.amount)}`);
       return e;
@@ -396,7 +401,7 @@ const Svc = (() => {
     const recs = Calc.receivables(d.customerId).filter(r => r.outstanding > 0 && (!d.onlyOverdue || r.dueDate < U.today()));
     if (!recs.length) err('Pelanggan tidak memiliki tagihan terbuka');
     return DB.tx(st => {
-      const sp = { id: U.uid(), no: DB.nextNo('SP', d.date), date: d.date, customerId: d.customerId, level: d.level, deadline: d.deadline, note: d.note || '',
+      const sp = { id: U.uid(), no: DB.nextNo('SP', d.date, d), date: d.date, customerId: d.customerId, level: d.level, deadline: d.deadline, note: d.note || '',
         items: recs.map(r => ({ no: r.no, date: r.date, dueDate: r.dueDate, total: r.total, paid: r.paid + r.cn, outstanding: r.outstanding, late: Math.max(0, U.diffDays(d.date, r.dueDate)) })),
         total: U.sum(recs, 'outstanding'), by: me().username, createdAt: U.nowISO() };
       st.dunning.push(sp);

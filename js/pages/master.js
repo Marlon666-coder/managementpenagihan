@@ -154,9 +154,11 @@
         ${showCost ? `<div class="field"><label>Harga modal (internal)</label><input class="input" name="cost" data-money value="${e(p.cost || 0)}"></div>` : ''}
         <div class="field"><label>Harga jual <span class="req">*</span></label><input class="input" name="price" data-money value="${e(p.price || 0)}"></div>
         <div class="field full"><label>Deskripsi</label><textarea class="input" name="desc" rows="2">${e(p.desc)}</textarea></div>
-        <div class="field"><label>Status</label><select class="input" name="status">${U.opt(['Aktif', 'Nonaktif'], p.status || 'Aktif')}</select></div></form>`,
+        <div class="field"><label>Status</label><select class="input" name="status">${U.opt(['Aktif', 'Nonaktif'], p.status || 'Aktif')}</select></div>
+        ${(p.kind || kind) === 'barang' ? `<div class="field"><label>Stok minimum (peringatan)</label><input class="input" name="minStock" type="number" min="0" step="any" value="${e(p.minStock ?? '')}" placeholder="mis. 5"></div>
+        <div class="field full"><label class="check"><input type="checkbox" name="trackStock" ${p.trackStock === false ? '' : 'checked'}> Hitung stok barang ini (masuk dari pembelian, keluar saat faktur terbit)</label></div>` : ''}</form>`,
       onOpen: (m) => U.bindMoney(m),
-      buttons: [{ label: 'Batal' }, { label: 'Simpan', cls: 'primary', onClick: (m) => { const d = U.formData(U.$('form', m)); if (!showCost) delete d.cost; Svc.saveProduct(d, p.id); U.toast('Tersimpan', 'ok'); onSaved(); } }],
+      buttons: [{ label: 'Batal' }, { label: 'Simpan', cls: 'primary', onClick: (m) => { const d = U.formData(U.$('form', m)); if (!showCost) delete d.cost; if ('minStock' in d) d.minStock = d.minStock === '' ? '' : U.num(d.minStock); if (U.$('[name=trackStock]', m)) d.trackStock = !!U.$('[name=trackStock]', m).checked; Svc.saveProduct(d, p.id); U.toast('Tersimpan', 'ok'); onSaved(); } }],
     });
   }
   const productPage = (kind) => ({
