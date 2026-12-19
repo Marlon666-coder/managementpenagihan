@@ -189,7 +189,7 @@
       U.$$('.tabs button', el).forEach(b => b.onclick = () => App.go('#/pengaturan?tab=' + b.dataset.t));
       const box = U.$('#tab');
       const imgField = (k, l) => `<div class="field"><label>${l}</label><div style="display:flex;gap:10px;align-items:center"><div style="width:84px;height:60px;border:1px dashed var(--border);border-radius:8px;display:grid;place-items:center;overflow:hidden;background:#fff">${co[k] ? `<img src="${co[k]}" style="max-width:100%;max-height:100%">` : '<span class="small muted">Belum ada</span>'}</div>
-        <input type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" data-img="${k}" class="input" style="flex:1">${co[k] ? `<button class="btn sm danger" type="button" data-rmimg="${k}">Hapus</button>` : ''}</div></div>`;
+        <input type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" data-img="${k}" class="input" style="flex:1">${co[k] ? `<button class="btn sm" type="button" data-clean="${k}" title="Hapus latar putih gambar ini">Latar transparan</button><button class="btn sm danger" type="button" data-rmimg="${k}">Hapus</button>` : ''}</div></div>`;
       if (tab === 'perusahaan') {
         box.innerHTML = `<div class="card"><div class="card-b"><form class="form-grid" id="cf">
           ${[['name', 'Nama perusahaan'], ['code', 'Kode singkat (dipakai di nomor dokumen)'], ['tagline', 'Slogan / bidang usaha'], ['npwp', 'NPWP perusahaan'], ['nib', 'NIB'], ['phone', 'Nomor telepon'], ['whatsapp', 'Nomor WhatsApp'], ['email', 'Email perusahaan'], ['website', 'Situs web'], ['city', 'Kota (untuk tanda tangan dokumen)'], ['director', 'Nama direktur'], ['directorTitle', 'Jabatan penandatangan']]
@@ -197,9 +197,10 @@
           <div class="field full"><label>Alamat perusahaan</label><textarea class="input" name="address">${e(co.address)}</textarea></div>
           <div class="field full"><label>Catatan standar pada faktur</label><textarea class="input" id="invnote">${e(S.invoiceNote || '')}</textarea></div></form>
           <div class="grid g3" style="margin-top:14px">${imgField('logo', 'Logo perusahaan')}${imgField('signature', 'Tanda tangan direktur')}${imgField('stamp', 'Stempel perusahaan')}</div>
-          <p class="hint">Gunakan gambar PNG transparan untuk tanda tangan & stempel. Maksimal 300 KB per gambar.</p>
+          <p class="hint">Latar putih pada logo, tanda tangan dan stempel dihapus otomatis saat diunggah. Maksimal 300 KB per gambar. Tombol <b>Hapus</b> pada logo mengembalikan logo bawaan.</p>
           <div style="text-align:right;margin-top:12px"><button class="btn primary" id="save">Simpan identitas</button></div></div></div>`;
-        U.$$('[data-img]', box).forEach(inp => inp.onchange = async () => { try { const f = await U.fileToDataURL(inp.files[0], 300, { inline: true }); DB.tx(() => { co[inp.dataset.img] = f.data; DB.log('Ubah', 'Pengaturan', inp.dataset.img, 'Gambar diperbarui'); }); App.render(); } catch (err) { U.toast(err.message, 'err'); } });
+        U.$$('[data-img]', box).forEach(inp => inp.onchange = async () => { try { const f = await U.fileToDataURL(inp.files[0], 300, { inline: true }); const clean = /svg/.test(f.type || '') ? f.data : await U.clearWhite(f.data, inp.dataset.img === 'logo' ? 'flood' : 'all'); DB.tx(() => { co[inp.dataset.img] = clean; DB.log('Ubah', 'Pengaturan', inp.dataset.img, 'Gambar diperbarui'); }); App.render(); } catch (err) { U.toast(err.message, 'err'); } });
+        U.$$('[data-clean]', box).forEach(b => b.onclick = async () => { const k = b.dataset.clean; const v = await U.clearWhite(co[k], k === 'logo' ? 'flood' : 'all'); DB.tx(() => { co[k] = v; DB.log('Ubah', 'Pengaturan', k, 'Latar putih dihapus'); }); U.toast('Latar putih dihapus', 'ok'); App.render(); });
         U.$$('[data-rmimg]', box).forEach(b => b.onclick = () => { DB.tx(() => { co[b.dataset.rmimg] = null; DB.log('Hapus', 'Pengaturan', b.dataset.rmimg, ''); }); App.render(); });
         U.$('#save').onclick = () => { const d = U.formData(U.$('#cf')); if (!d.name) return U.toast('Nama perusahaan wajib diisi', 'err'); d.code = (d.code || 'METHA').toUpperCase().replace(/[^A-Z0-9-]/g, ''); DB.tx(() => { const before = { ...co }; Object.assign(co, d); S.invoiceNote = U.$('#invnote').value; DB.log('Ubah', 'Pengaturan', 'Identitas perusahaan', '', DB.diff(before, co, Object.keys(d))); }); U.toast('Identitas tersimpan', 'ok'); App.render(); };
       }
@@ -325,7 +326,7 @@
             <div class="field"><label>Stempel (opsional)</label><input class="input" type="file" id="cstp" accept="image/png,image/webp"></div></form>`,
           buttons: [{ label: 'Batal' }, { label: 'Simpan', cls: 'primary', onClick: async (m) => {
             const d = U.formData(U.$('form', m)); d.code = (d.code || '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
-            for (const [id, k] of [['#clogo', 'logo'], ['#csig', 'signature'], ['#cstp', 'stamp']]) { const f = U.$(id, m).files[0]; if (f) d[k] = (await U.fileToDataURL(f, 300, { inline: true })).data; }
+            for (const [id, k] of [['#clogo', 'logo'], ['#csig', 'signature'], ['#cstp', 'stamp']]) { const f = U.$(id, m).files[0]; if (f) d[k] = await U.clearWhite((await U.fileToDataURL(f, 300, { inline: true })).data, k === 'logo' ? 'flood' : 'all'); }
             Ops.saveCompany(d, c.id); U.toast('Perusahaan tersimpan', 'ok'); App.render();
           } }] });
         const brForm = (b = {}) => U.modal({ title: b.id ? `Ubah cabang — ${b.code}` : 'Tambah cabang', size: 'md',

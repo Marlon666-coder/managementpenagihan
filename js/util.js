@@ -171,6 +171,48 @@ const U = (() => {
     }
     return { name: file.name, type: file.type, size: file.size, data: await readDataURL(file) };
   }
+  // Menghapus latar putih gambar (logo: dari tepi; tanda tangan/stempel: semua putih) -> PNG transparan, dipangkas rapi
+  function clearWhite(dataURL, mode = 'flood') {
+    return new Promise((res) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const sc = Math.min(1, 800 / Math.max(img.width, img.height));
+          const w = Math.max(1, Math.round(img.width * sc)), h = Math.max(1, Math.round(img.height * sc));
+          const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+          const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0, w, h);
+          const id = cx.getImageData(0, 0, w, h), d = id.data;
+          const light = (i) => { const r = d[i], g = d[i + 1], b = d[i + 2]; const mn = Math.min(r, g, b), mx = Math.max(r, g, b); return d[i + 3] < 20 || (mn > 222 && mx - mn < 32); };
+          const gone = new Uint8Array(w * h);
+          if (mode === 'all') { for (let k = 0; k < w * h; k++) if (light(k * 4)) gone[k] = 1; }
+          else {
+            const st = [];
+            for (let x = 0; x < w; x++) st.push(x, (h - 1) * w + x);
+            for (let y = 0; y < h; y++) st.push(y * w, y * w + w - 1);
+            while (st.length) { const k = st.pop(); if (gone[k] || !light(k * 4)) continue; gone[k] = 1; const x = k % w, y = (k / w) | 0;
+              if (x > 0) st.push(k - 1); if (x < w - 1) st.push(k + 1); if (y > 0) st.push(k - w); if (y < h - 1) st.push(k + w); }
+          }
+          let x0 = w, y0 = h, x1 = -1, y1 = -1;
+          for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            const k = y * w + x, i = k * 4;
+            if (gone[k]) { d[i + 3] = 0; continue; }
+            // tepi halus: piksel terang yang berbatasan dengan latar dibuat setengah transparan
+            const nb = (x > 0 && gone[k - 1]) || (x < w - 1 && gone[k + 1]) || (y > 0 && gone[k - w]) || (y < h - 1 && gone[k + w]);
+            if (nb) { const mn = Math.min(d[i], d[i + 1], d[i + 2]); if (mn > 180) d[i + 3] = Math.round(d[i + 3] * Math.min(1, (255 - mn) / 75)); }
+            if (d[i + 3] > 16) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+          }
+          if (x1 < 0) return res(dataURL);
+          cx.putImageData(id, 0, 0);
+          const pad = 4, cw = x1 - x0 + 1 + pad * 2, ch = y1 - y0 + 1 + pad * 2;
+          const out = document.createElement('canvas'); out.width = cw; out.height = ch;
+          out.getContext('2d').drawImage(cv, x0 - pad, y0 - pad, cw, ch, 0, 0, cw, ch);
+          res(out.toDataURL('image/png'));
+        } catch { res(dataURL); }
+      };
+      img.onerror = () => res(dataURL);
+      img.src = dataURL;
+    });
+  }
   function download(name, content, type = 'application/json') {
     const blob = content instanceof Blob ? content : new Blob([content], { type });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
@@ -197,5 +239,5 @@ const U = (() => {
   }
 
   return { TZ, esc, toInt, num, rp, rpS, fmtN, short, terbilang, today, nowISO, nowWita, fmtDT, d, dLong, BULAN, addDays, addMonths, diffDays, monthKey, monthLabel,
-    DEFAULT_LOGO, logoImg, uid, by, sum, debounce, readDataURL, countUp, reduced, initials, waNumber, $, $$, toast, modal, confirm, prompt, formData, bindMoney, opt, fileToDataURL, download, openAttachment, sha256 };
+    DEFAULT_LOGO, logoImg, clearWhite, uid, by, sum, debounce, readDataURL, countUp, reduced, initials, waNumber, $, $$, toast, modal, confirm, prompt, formData, bindMoney, opt, fileToDataURL, download, openAttachment, sha256 };
 })();
