@@ -71,7 +71,7 @@ Pages.dasbor = {
         <div class="aging-legend">${Calc.AGING.map((a, i) => agT[a.key] ? `<span><i style="background:${AG_COL[i]}"></i>${a.label} <b>${U.short(agT[a.key])}</b></span>` : '').join('')}<a href="#/umur-piutang" style="color:#e2c25b;margin-left:auto">Rincian umur piutang</a></div>` : ''}
       </section>
       <div class="qa">${qa.map(([h, ic, t, sub, main]) => `<a href="${h}" class="${main ? 'main-act' : ''}">${icon(ic, 20)}<div>${t}<small>${sub}</small></div></a>`).join('')}</div>
-      ${setupLeft ? `<div class="card" style="margin-bottom:16px;border-left:4px solid var(--gold)"><div class="card-h"><h3>Langkah awal memakai aplikasi</h3><span class="small muted" style="margin-left:auto">${setup.length - setupLeft} dari ${setup.length} selesai</span></div><div class="card-b" style="padding-top:4px">
+      ${setupLeft && !DB.s.settings.hideSetup ? `<div class="card" style="margin-bottom:16px;border-left:4px solid var(--gold)"><div class="card-h"><h3>Langkah awal memakai aplikasi</h3>${Auth.can('settings.manage') ? '<button class="btn sm ghost" id="hide-setup" title="Daftar ini hanya panduan, boleh disembunyikan">Sembunyikan</button>' : ''}<span class="small muted" style="margin-left:auto">${setup.length - setupLeft} dari ${setup.length} selesai</span></div><div class="card-b" style="padding-top:4px">
         ${setup.map(([done, t, h]) => `<div class="list-row"><span aria-hidden="true">${done ? '✅' : '⬜'}</span><a class="grow" href="${h}" style="${done ? 'text-decoration:line-through;color:var(--muted)' : ''}">${t}</a></div>`).join('')}</div></div>` : ''}
       <div class="card" style="margin-bottom:16px">
         <div class="card-h" style="flex-wrap:wrap"><h3>Rekap ${U.esc(label)}</h3>
@@ -104,6 +104,7 @@ Pages.dasbor = {
       if (fr || t) { if (fr) p.set('from', fr); if (t) p.set('to', t); } else { if (y) p.set('year', y); if (y && m) p.set('month', m); }
       App.go('#/dasbor' + (p.toString() ? '?' + p : ''));
     };
+    const hs = U.$('#hide-setup'); if (hs) hs.onclick = () => { DB.tx(st => { st.settings.hideSetup = true; }); U.toast('Panduan disembunyikan'); App.render(); };
     U.$('#f-go').onclick = go;
     U.$('#f-reset').onclick = () => App.go('#/dasbor');
 
