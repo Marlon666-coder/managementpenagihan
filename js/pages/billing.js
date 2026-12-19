@@ -98,7 +98,7 @@
     el.innerHTML = `${UI.head(id ? `Ubah draf ${inv.draftNo}` : 'Buat faktur penagihan', `Nomor faktur resmi (contoh <b>${e(DB.previewNo('INV', inv.date))}</b>) dibuat otomatis saat faktur diterbitkan`, '')}
       <form id="inv-form"><div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:start">
         <div class="card"><div class="card-h"><h3>1. Pelanggan dan tanggal</h3></div><div class="card-b form-grid g3">
-          <div class="field" style="grid-column:span 2"><label>Pelanggan <span class="req">*</span></label><select class="input" name="customerId" id="cust">${UI.custOptions(inv.customerId)}</select></div>
+          <div class="field" style="grid-column:span 2"><label>Pelanggan <span class="req">*</span></label><div style="display:flex;gap:6px"><div style="flex:1;min-width:0"><select class="input" name="customerId" id="cust">${UI.custOptions(inv.customerId)}</select></div>${Auth.can('customer.add') ? '<button type="button" class="btn" id="newcust" title="Tambah pelanggan baru">+ Baru</button>' : ''}</div></div>
           <div class="field"><label>Kontrak terkait</label><select class="input" name="contractId" id="ktr"></select></div>
           <div class="field"><label>Tanggal faktur <span class="req">*</span></label><input class="input" type="date" name="date" id="dt" value="${e(inv.date)}"></div>
           <div class="field"><label>Tanggal jatuh tempo</label><input class="input" type="date" name="dueDate" id="due" value="${e(inv.dueDate)}"></div>
@@ -122,6 +122,7 @@
       </div></form>`;
     let total = 0;
     const cs = U.$('#cust'), ks = U.$('#ktr');
+    const nc = U.$('#newcust'); if (nc) nc.onclick = () => Pages._customerForm({}, (c) => { cs.innerHTML = UI.custOptions(c.id); cs.value = c.id; cs.dispatchEvent(new Event('change', { bubbles: true })); });
     UI.bindScope(U.$('#inv-form'));
     const ed = UI.itemsEditor(U.$('#items'), inv, { showStock: true, onChange: (t) => { total = t.total; const lt = U.$('#live-total'); if (lt) lt.textContent = U.rp(t.total); info(); } });
     function fillContracts() {

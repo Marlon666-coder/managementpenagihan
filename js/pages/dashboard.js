@@ -61,7 +61,11 @@ Pages.dasbor = {
       ['#/notifikasi', 'bell', 'Kirim pengingat', 'Jatuh tempo & tunggakan'],
       can('customer.add') ? ['#/pelanggan?baru=1', 'users', 'Tambah pelanggan', 'Data pelanggan baru'] : ['#/piutang', 'debt', 'Lihat piutang', 'Utang per pelanggan'],
     ].filter(Boolean);
-    const setup = [...(DB.mode === 'folder' ? [[!!DB.s.settings.recoveryHash, 'Buat dan simpan kode pemulihan administrator', '#/pengguna']] : []), [!!DB.s.settings.company.address, 'Lengkapi identitas perusahaan, logo, tanda tangan dan stempel', '#/pengaturan'], [DB.s.bankAccounts.some(b => !b.cash), 'Tambahkan rekening bank perusahaan', '#/pengaturan?tab=bank'], [DB.s.products.length > 0, 'Masukkan daftar barang dan jasa beserta harganya (bisa lewat Impor Excel)', '#/impor'], [DB.s.customers.length > 0, 'Masukkan data pelanggan (bisa lewat Impor Excel)', '#/impor'], [DB.s.openingBalances.length > 0, 'Catat utang lama pelanggan di Saldo Awal Piutang, jika ada', '#/saldo-awal'], [DB.s.users.length > 1, 'Buat akun untuk direktur, keuangan dan operator', '#/pengguna']];
+    // Panduan awal: hanya langkah yang benar-benar dibutuhkan untuk mulai menagih
+    const setup = [...(DB.mode === 'folder' ? [[!!DB.s.settings.recoveryHash, 'Buat dan simpan kode pemulihan administrator', '#/pengguna']] : []),
+      [!!DB.s.settings.company.address, 'Lengkapi identitas perusahaan (alamat, NPWP, tanda tangan & stempel)', '#/pengaturan'],
+      [DB.s.bankAccounts.some(b => !b.cash), 'Tambahkan rekening bank tujuan transfer', '#/pengaturan?tab=bank'],
+      [DB.s.invoices.length > 0, 'Buat faktur pertama (pelanggan bisa ditambahkan langsung dari form faktur)', '#/faktur/baru']];
     const setupLeft = setup.filter(x => !x[0]).length;
     el.innerHTML = `
       <section class="hero" aria-label="Ringkasan utang pelanggan">
