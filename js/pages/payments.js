@@ -73,6 +73,43 @@
     });
   }
   Pages._paymentForm = paymentForm;
+  // Catat pembayaran cepat untuk SATU faktur: cukup cek nominal & tanggal lalu simpan
+  function quickPay(inv, onSaved) {
+    const r = Calc.recInv(inv), c = DB.get('customers', inv.customerId) || {};
+    const banks = DB.s.bankAccounts.filter(b => b.active !== false);
+    const prim = (banks.find(b => b.primary && !b.cash) || banks.find(b => !b.cash) || banks[0] || {}).id;
+    U.modal({
+      title: `Catat pembayaran — ${inv.no}`, size: 'md',
+      body: `<div class="summary-box" style="margin-bottom:14px"><div class="r"><span>${e(c.name || '')}</span><b>Sisa tagihan ${U.rp(r.outstanding)}</b></div></div>
+        <form class="form-grid" id="qpf" style="grid-template-columns:1fr 1fr">
+          <div class="field full"><label>Uang yang diterima</label><input class="input num" id="qa" data-money value="${U.fmtN(r.outstanding)}" style="font-size:20px;font-weight:700">
+            <div style="display:flex;gap:6px;margin-top:6px"><button type="button" class="btn sm" data-amt="${r.outstanding}">Lunas ${U.rp(r.outstanding)}</button><button type="button" class="btn sm ghost" data-amt="${Math.round(r.outstanding / 2)}">Setengah</button></div></div>
+          <div class="field"><label>Tanggal diterima</label><input class="input" type="date" id="qd" value="${U.today()}" max="${U.today()}"></div>
+          <div class="field"><label>Cara bayar</label><select class="input" id="qm">${U.opt(['Transfer', 'Tunai', 'Giro/Cek', 'Lainnya'], 'Transfer')}</select></div>
+          <div class="field full"><label>Masuk ke rekening</label><select class="input" id="qb">${UI.bankOptions(prim)}</select></div>
+          <div class="field full"><label>Bukti transfer (opsional)</label><input class="input" type="file" id="qp" accept="image/*,.pdf"></div></form>
+        <p class="hint" style="margin-top:10px">Kwitansi dibuat otomatis. Untuk satu transfer yang membayar beberapa faktur sekaligus, pakai <a href="#/pembayaran?baru=1&pelanggan=${inv.customerId}&faktur=${inv.id}">form pembayaran lengkap</a>.</p>`,
+      onOpen: (m) => {
+        U.bindMoney(m);
+        U.$('a[href^="#/pembayaran"]', m).addEventListener('click', () => U.$('.x', m).click());
+        U.$$('[data-amt]', m).forEach(b => b.onclick = () => { U.$('#qa', m).value = U.fmtN(+b.dataset.amt); });
+        const qm = U.$('#qm', m), qb = U.$('#qb', m);
+        qm.onchange = () => { if (qm.value === 'Tunai') { const k = banks.find(b => b.cash); if (k) qb.value = k.id; } else if (prim) qb.value = prim; };
+      },
+      buttons: [{ label: 'Batal' }, { label: 'Simpan pembayaran', cls: 'primary', onClick: async (m) => {
+        const amount = U.toInt(U.$('#qa', m).value);
+        if (amount <= 0) throw new Error('Isi nominal uang yang diterima');
+        const alloc = Math.min(amount, r.outstanding);
+        if (amount > r.outstanding && !(await U.confirm(`Uang diterima lebih besar dari sisa tagihan. Kelebihan <b>${U.rp(amount - r.outstanding)}</b> dicatat sebagai saldo kredit pelanggan. Lanjutkan?`))) return false;
+        const f = U.$('#qp', m).files[0];
+        const p = Svc.recordPayment({ customerId: inv.customerId, date: U.$('#qd', m).value, amount, method: U.$('#qm', m).value, bankAccountId: U.$('#qb', m).value,
+          proof: f ? await U.fileToDataURL(f) : null, companyId: inv.companyId || '', branchId: inv.branchId || '', allocations: [{ type: 'INV', id: inv.id, amount: alloc }] });
+        U.toast(amount >= r.outstanding ? `Faktur ${inv.no} LUNAS — kwitansi ${p.no ? 'dibuat' : ''}` : `Pembayaran ${p.no} tersimpan`, 'ok');
+        onSaved && onSaved(p);
+      } }],
+    });
+  }
+  Pages._quickPay = quickPay;
 
   function creditForm(cid) {
     if (!Auth.can('payment.record')) return U.toast('Tidak ada hak akses', 'err');

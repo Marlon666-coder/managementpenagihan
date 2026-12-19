@@ -1,0 +1,33 @@
+{
+ "duration": 156.0,
+ "chapters": [
+  {
+   "t": 3.2,
+   "title": "Mengenal tampilan"
+  },
+  {
+   "t": 27.07,
+   "title": "Menambah pelanggan"
+  },
+  {
+   "t": 45.87,
+   "title": "Membuat faktur"
+  },
+  {
+   "t": 86.27,
+   "title": "Mengirim faktur"
+  },
+  {
+   "t": 102.33,
+   "title": "Mencatat pembayaran"
+  },
+  {
+   "t": 131.33,
+   "title": "Memantau piutang"
+  },
+  {
+   "t": 145.33,
+   "title": "Bantuan"
+  }
+ ]
+}

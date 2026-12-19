@@ -509,3 +509,36 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
 .acc-tbl .acc-sub td{font-weight:700;border-top:1px solid var(--line)}
 .acc-tbl .acc-total td{font-weight:800;background:var(--gold-soft);border-top:2px solid var(--gold)}
 .acc-tbl td:nth-child(2){white-space:pre}
+
+/* ---------- Mode sederhana ---------- */
+.nav-mode{display:flex;align-items:center;gap:10px;width:calc(100% - 16px);margin:14px 8px 6px;padding:9px 12px;border-radius:10px;border:1px dashed rgba(255,255,255,.25);background:transparent;color:rgba(255,255,255,.75);font:inherit;font-size:13px;cursor:pointer;text-align:left}
+.nav-mode:hover{background:rgba(255,255,255,.07);color:#fff;border-color:var(--gold)}
+.app.mini .nav-mode span{display:none}
+
+details.more{grid-column:1/-1}
+details.more>summary{cursor:pointer;list-style:none;color:var(--muted);font-size:13px;font-weight:600;padding:6px 0;user-select:none}
+details.more>summary::-webkit-details-marker{display:none}
+details.more>summary::before{content:'▸';display:inline-block;margin-right:8px;transition:transform .2s}
+details.more[open]>summary::before{transform:rotate(90deg)}
+details.more>.form-grid{margin-top:10px}
+details.more.card>summary{color:inherit;font-size:inherit;padding:14px 18px}
+details.more.card>summary::before{margin-right:10px;color:var(--muted)}
+
+/* ---------- Bantuan & tutorial ---------- */
+.tut{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:14px;align-items:start}
+.tut video{width:100%;border-radius:12px;background:#0b1626;aspect-ratio:16/9;display:block}
+.tut-ch{display:flex;flex-direction:column;gap:4px;max-height:420px;overflow:auto}
+.tut-b{display:flex;align-items:center;gap:8px;text-align:left;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:10px;padding:8px 10px;font:inherit;font-size:13px;cursor:pointer}
+.tut-b span{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--line-2);font-size:11px;font-weight:700}
+.tut-b em{margin-left:auto;font-style:normal;color:var(--muted);font-size:12px}
+.tut-b:hover{border-color:var(--gold)}
+.tut-b.on{border-color:var(--gold);background:var(--gold-soft)}
+.tut-b.on span{background:var(--gold);color:#1b1b1b}
+@media (max-width:860px){.tut{grid-template-columns:1fr}.tut-ch{flex-direction:row;flex-wrap:wrap}.tut-b{flex:1 1 45%}}
+.guides{display:flex;flex-direction:column;gap:10px}
+.guide>summary{cursor:pointer;list-style:none;padding:14px 18px;display:flex;flex-direction:column;gap:2px}
+.guide>summary::-webkit-details-marker{display:none}
+.guide>summary b::before{content:'▸ ';color:var(--gold)}
+.guide[open]>summary b::before{content:'▾ '}
+.guide ol{margin:0 18px 12px 18px;padding-left:20px;line-height:1.7}
+.guide .btn{margin:0 18px 16px}

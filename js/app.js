@@ -33,12 +33,21 @@ const ICONS = {
   stack: 'M12 2l9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 17l9 5 9-5',
   book: 'M4 4a2 2 0 0 1 2-2h14v18H6a2 2 0 0 0-2 2zM4 20V4M8 6h8M8 10h8',
   building: 'M4 21V3h11v18M15 9h5v12M8 7h3M8 11h3M8 15h3M2 21h20',
+  plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
+  wa: 'M3 21l1.7-5A9 9 0 1 1 8 19.3zM9 9.5c0 3 2.5 5.5 5.5 5.5l1.5-1.5-2-1-1 1c-1-.5-2-1.5-2.5-2.5l1-1-1-2z',
+  help: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01',
+  play: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM10 8l6 4-6 4z',
   logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
 };
 const icon = (n, size = 18) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS[n] || ''}"/></svg>`;
 
+// Mode sederhana: menu samping hanya berisi pekerjaan inti (bisa dimatikan dengan satu klik)
+const SIMPLE_MENU = ['dasbor', 'notifikasi', 'persetujuan', 'bantuan', 'pelanggan', 'barang', 'jasa', 'faktur', 'pembayaran', 'kwitansi', 'piutang', 'laporan', 'pengaturan'];
+const isSimple = () => { try { return localStorage.getItem('metha_simple') !== '0'; } catch { return true; } };
+const setSimple = (v) => { try { localStorage.setItem('metha_simple', v ? '1' : '0'); } catch { /* */ } };
 const MENU = [
-  ['Utama', [['dasbor', 'Dasbor', 'dash', 'dashboard.view'], ['notifikasi', 'Notifikasi', 'bell'], ['persetujuan', 'Persetujuan', 'approve', '_approval']]],
+  ['Utama', [['dasbor', 'Dasbor', 'dash', 'dashboard.view'], ['notifikasi', 'Notifikasi', 'bell'], ['persetujuan', 'Persetujuan', 'approve', '_approval'], ['bantuan', 'Bantuan & Tutorial', 'help']]],
   ['Data Master', [['pelanggan', 'Data Pelanggan', 'users'], ['barang', 'Data Barang', 'box'], ['jasa', 'Data Jasa', 'tool'], ['kontrak', 'Data Kontrak', 'file'], ['impor', 'Impor Excel', 'out', 'customer.add']]],
   ['Penagihan', [['penawaran', 'Penawaran Harga', 'doc'], ['faktur', 'Faktur Penagihan', 'inv'], ['berkala', 'Penagihan Berkala', 'repeat'], ['pembayaran', 'Pembayaran', 'pay'], ['kwitansi', 'Kwitansi', 'rcpt'], ['rekonsiliasi', 'Rekonsiliasi Bank', 'bank', 'payment.record']]],
   ['Piutang', [['piutang', 'Piutang Pelanggan', 'debt'], ['saldo-awal', 'Saldo Awal Piutang', 'open'], ['umur-piutang', 'Umur Piutang', 'clock'], ['surat-penagihan', 'Surat Penagihan', 'mail']]],
@@ -96,26 +105,28 @@ const UI = (() => {
     const st = { disc: doc.disc || 0, discType: doc.discType || 'Rp', taxId: doc.taxId ?? DB.s.settings.defaultTaxId, extraFee: doc.extraFee || 0, extraLabel: doc.extraLabel || '' };
     const taxRate = () => (DB.s.settings.taxes.find(t => t.id === st.taxId) || { rate: 0 }).rate;
     const dl = `dl-${U.uid().slice(0, 6)}`;
+    // Tampilan ringkas: kolom potongan & biaya tambahan disembunyikan sampai dibutuhkan
+    let more = !opts.compact || items.some(it => U.num(it.disc) > 0) || U.num(st.disc) > 0 || U.toInt(st.extraFee) > 0;
     function rowHTML(it, i) {
       return `<tr data-i="${i}">
         <td style="min-width:240px"><input class="input" list="${dl}" data-f="desc" value="${e(it.desc)}" placeholder="Ketik / pilih barang atau jasa"></td>
         <td class="w-qty"><input class="input num" data-f="qty" type="number" min="0" step="any" value="${e(it.qty)}"></td>
         <td class="w-unit"><input class="input" data-f="unit" value="${e(it.unit)}"></td>
         <td class="w-price"><input class="input num" data-f="price" inputmode="numeric" value="${U.fmtN(it.price)}"></td>
-        ${opts.noLineDisc ? '' : `<td class="w-disc"><div style="display:flex;gap:4px"><select class="input" data-f="discType" style="width:58px;padding:4px"><option ${it.discType !== '%' ? 'selected' : ''}>Rp</option><option ${it.discType === '%' ? 'selected' : ''}>%</option></select><input class="input num" data-f="disc" value="${it.discType === '%' ? e(it.disc) : U.fmtN(it.disc)}"></div></td>`}
+        ${opts.noLineDisc || !more ? '' : `<td class="w-disc"><div style="display:flex;gap:4px"><select class="input" data-f="discType" style="width:58px;padding:4px"><option ${it.discType !== '%' ? 'selected' : ''}>Rp</option><option ${it.discType === '%' ? 'selected' : ''}>%</option></select><input class="input num" data-f="disc" value="${it.discType === '%' ? e(it.disc) : U.fmtN(it.disc)}"></div></td>`}
         <td class="num bold" data-net style="padding-top:14px;white-space:nowrap"></td>
         <td><button class="btn ghost sm" data-del type="button" title="Hapus baris">✕</button></td></tr>`;
     }
     function draw() {
       el.innerHTML = `<datalist id="${dl}">${prods.map(p => `<option value="${e(p.name)}">${e(p.code)} · ${U.rp(p[opts.priceField || 'price'] || 0)} / ${e(p.unit)}${opts.showStock && typeof Ops !== 'undefined' && Ops.tracked(p) ? ` · stok ${U.fmtN(Ops.stockOf(p.id))}` : ''}</option>`).join('')}</datalist>
-        <div class="table-wrap"><table class="tbl items-tbl"><thead><tr><th>Uraian barang/jasa</th><th class="num">Jumlah</th><th>Satuan</th><th class="num">Harga satuan</th>${opts.noLineDisc ? '' : '<th>Potongan</th>'}<th class="num">Total</th><th></th></tr></thead>
+        <div class="table-wrap"><table class="tbl items-tbl"><thead><tr><th>Uraian barang/jasa</th><th class="num">Jumlah</th><th>Satuan</th><th class="num">Harga satuan</th>${opts.noLineDisc || !more ? '' : '<th>Potongan</th>'}<th class="num">Total</th><th></th></tr></thead>
         <tbody>${items.map(rowHTML).join('')}</tbody></table></div>
-        <button class="btn sm" data-add type="button" style="margin-top:8px">+ Tambah baris</button>
+        <button class="btn sm" data-add type="button" style="margin-top:8px">+ Tambah baris</button>${more ? '' : ' <button class="btn sm ghost" data-more type="button" style="margin-top:8px">+ Potongan / biaya tambahan</button>'}
         ${opts.noSummary ? '' : `<div class="grid g2" style="margin-top:14px;align-items:start">
           <div class="form-grid">
-            ${opts.noGlobalDisc ? '' : `<div class="field"><label>Potongan harga faktur</label><div style="display:flex;gap:4px"><select class="input" data-g="discType" style="width:64px"><option ${st.discType !== '%' ? 'selected' : ''}>Rp</option><option ${st.discType === '%' ? 'selected' : ''}>%</option></select><input class="input num" data-g="disc" value="${st.discType === '%' ? e(st.disc) : U.fmtN(st.disc)}"></div></div>`}
+            ${opts.noGlobalDisc || !more ? '' : `<div class="field"><label>Potongan harga faktur</label><div style="display:flex;gap:4px"><select class="input" data-g="discType" style="width:64px"><option ${st.discType !== '%' ? 'selected' : ''}>Rp</option><option ${st.discType === '%' ? 'selected' : ''}>%</option></select><input class="input num" data-g="disc" value="${st.discType === '%' ? e(st.disc) : U.fmtN(st.disc)}"></div></div>`}
             <div class="field"><label>Pajak</label><select class="input" data-g="taxId">${taxOptions(st.taxId)}</select></div>
-            ${opts.noExtra ? '' : `<div class="field"><label>Biaya tambahan</label><input class="input num" data-g="extraFee" value="${U.fmtN(st.extraFee)}"></div>
+            ${opts.noExtra || !more ? '' : `<div class="field"><label>Biaya tambahan</label><input class="input num" data-g="extraFee" value="${U.fmtN(st.extraFee)}"></div>
             <div class="field"><label>Keterangan biaya tambahan</label><input class="input" data-g="extraLabel" value="${e(st.extraLabel)}" placeholder="mis. Ongkos kirim"></div>`}
           </div>
           <div class="summary-box sum-out"></div></div>`}`;
@@ -139,6 +150,7 @@ const UI = (() => {
         });
         U.$('[data-del]', tr).onclick = () => { items.splice(i, 1); if (!items.length) items.push({ desc: '', qty: 1, unit: 'unit', price: 0, discType: 'Rp', disc: 0 }); draw(); };
       });
+      const mb = U.$('[data-more]', el); if (mb) mb.onclick = () => { more = true; draw(); };
       U.$('[data-add]', el).onclick = () => { items.push({ desc: '', qty: 1, unit: 'unit', price: 0, discType: 'Rp', disc: 0 }); draw(); U.$$('tbody tr:last-child [data-f=desc]', el)[0]?.focus(); };
       U.$$('[data-g]', el).forEach(inp => {
         const f = inp.dataset.g;
@@ -337,6 +349,7 @@ const App = (() => {
     const name = parts[0];
     const page = Pages[name];
     const u = Auth.user();
+    const simple = isSimple();
     const notifCount = Pages.notifikasi ? Pages.notifikasi.unread() : 0;
     const apCount = Pages._approval && Svc.isApprover() ? Pages._approval.pendingCount() : 0;
     const co = DB.s.settings.company;
@@ -353,9 +366,10 @@ const App = (() => {
       <aside class="sidebar" aria-label="Menu utama"><div class="brand"><div class="brand-mark"><div class="logo has-img">${U.logoImg(co.logo)}</div><div>${U.esc(co.name)}<small>Manajemen Penagihan</small></div></div>
           <button class="collapse-btn" id="mini-btn" title="${mini ? 'Lebarkan menu' : 'Ciutkan menu'}" aria-label="Ciutkan menu">${icon(mini ? 'menu' : 'chev', 18)}</button></div>
         <nav class="nav">${MENU.map(([g, items]) => {
-          const vis = items.filter(it => it[3] === '_approval' ? ((DB.s.settings.approval || {}).enabled || DB.s.approvals.length > 0) : (!it[3] || Auth.can(it[3])));
+          const vis = items.filter(it => (it[3] === '_approval' ? ((DB.s.settings.approval || {}).enabled || DB.s.approvals.length > 0) : (!it[3] || Auth.can(it[3]))) && (!simple || SIMPLE_MENU.includes(it[0]) || it[0] === name));
           return vis.length ? `<div class="nav-group">${g}</div>` + vis.map(([k, l, ic]) => `<a href="#/${k}" class="${k === name ? 'active' : ''}" title="${l}">${icon(ic)}<span>${l}</span>${k === 'notifikasi' && notifCount ? `<span class="count">${notifCount}</span>` : ''}${k === 'persetujuan' && apCount ? `<span class="count">${apCount}</span>` : ''}</a>`).join('') : '';
-        }).join('')}</nav>
+        }).join('')}
+          <button class="nav-mode" id="simple-btn" title="${simple ? 'Tampilkan semua menu' : 'Kembali ke menu inti saja'}">${icon(simple ? 'plus' : 'minus', 16)}<span>${simple ? 'Tampilkan semua menu' : 'Mode sederhana'}</span></button></nav>
         <div class="side-user"><a href="#/profil" class="avatar" title="Profil & kata sandi">${U.initials(u.name)}</a><div class="meta"><b>${U.esc(u.name)}</b><small>${U.esc(Auth.role().name)}</small></div>
           <button class="btn ghost icon-btn" id="logout-btn" title="Keluar" aria-label="Keluar">${icon('logout', 18)}</button></div></aside>
       <div class="backdrop"></div>
@@ -385,8 +399,10 @@ const App = (() => {
     U.$('#bn-menu').onclick = () => appEl.classList.toggle('nav-open');
     U.$('.backdrop').onclick = () => appEl.classList.remove('nav-open');
     U.$('#mini-btn').onclick = () => { localStorage.setItem('metha_mini', mini ? '0' : '1'); render(); };
-    U.$('#logout-btn').onclick = () => Auth.logout('Anda telah keluar');
+    U.$('#logout-btn').onclick = () => { if (typeof Tutorial !== 'undefined') Tutorial.reset(); Auth.logout('Anda telah keluar'); };
+    if (typeof Tutorial !== 'undefined') Tutorial.maybeShow();
     const ss = U.$('#scope-sel'); if (ss) ss.onchange = () => { const [k, id] = ss.value.split(':'); const b = k === 'b' ? DB.s.branches.find(x => x.id === id) : null; Ops.setScope(k === 'c' ? id : b ? (b.companyId || Ops.MAIN) : '', b ? b.id : ''); render(); };
+    U.$('#simple-btn').onclick = () => { setSimple(!simple); render(); U.toast(simple ? 'Semua menu ditampilkan' : 'Mode sederhana: hanya menu inti'); };
     U.$('#theme-btn').onclick = () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('metha_theme', t); render(); };
     U.$('#search-btn').onclick = () => Palette.open();
     const cb = U.$('#create-btn'), cm = U.$('#create-menu');

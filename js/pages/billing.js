@@ -78,7 +78,7 @@
         { label: 'Dibayar', num: true, render: x => x.r ? U.rp(x.r.paid + x.r.cn) : '-', sortVal: x => x.r ? x.r.paid : 0 },
         { label: 'Sisa', num: true, render: x => x.r && x.st !== 'batal' ? `<b>${U.rp(x.r.outstanding)}</b>` : '-', sortVal: x => x.r ? x.r.outstanding : 0 },
         { label: 'Status', render: x => Calc.invoiceBadge(x.i), sortVal: x => x.st },
-        { label: '', cls: 'act', render: x => `<button class="btn sm" data-pdf="${x.i.id}" title="Cetak / unduh PDF">PDF</button>` },
+        { label: '', cls: 'act', render: x => `${x.r && x.r.outstanding > 0 && x.st !== 'batal' && Auth.can('payment.record') ? `<button class="btn sm gold" data-qp="${x.i.id}" title="Catat uang yang diterima untuk faktur ini">Bayar</button> ` : ''}<button class="btn sm" data-pdf="${x.i.id}" title="Cetak / unduh PDF">PDF</button>` },
       ],
       footer: (rows) => { const live = rows.filter(x => x.st !== 'batal' && x.st !== 'draf'); return `<tr><td colspan="3">TOTAL (${live.length} faktur terbit)</td><td class="num">${U.rp(U.sum(live, x => x.i.total))}</td><td class="num">${U.rp(U.sum(live, x => x.r.paid + x.r.cn))}</td><td class="num">${U.rp(U.sum(live, x => x.r.outstanding))}</td><td colspan="2"></td></tr>`; },
     });
@@ -86,7 +86,7 @@
     U.$('#f-c').onchange = (ev) => { f.cust = ev.target.value; dt.redraw(); };
     U.$('#f-from').onchange = (ev) => { f.from = ev.target.value; dt.redraw(); };
     U.$('#f-to').onchange = (ev) => { f.to = ev.target.value; dt.redraw(); };
-    el.onclick = (ev) => { const b = ev.target.closest('[data-pdf]'); if (b) Docs.invoice(DB.get('invoices', b.dataset.pdf)); };
+    el.onclick = (ev) => { const b = ev.target.closest('[data-pdf]'); if (b) { ev.stopPropagation(); Docs.invoice(DB.get('invoices', b.dataset.pdf)); } const q2 = ev.target.closest('[data-qp]'); if (q2) { ev.stopPropagation(); Pages._quickPay(DB.get('invoices', q2.dataset.qp), () => dt.redraw()); } };
   }
 
   function invoiceForm(el, id, q) {
@@ -99,22 +99,23 @@
       <form id="inv-form"><div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:start">
         <div class="card"><div class="card-h"><h3>1. Pelanggan dan tanggal</h3></div><div class="card-b form-grid g3">
           <div class="field" style="grid-column:span 2"><label>Pelanggan <span class="req">*</span></label><div style="display:flex;gap:6px"><div style="flex:1;min-width:0"><select class="input" name="customerId" id="cust">${UI.custOptions(inv.customerId)}</select></div>${Auth.can('customer.add') ? '<button type="button" class="btn" id="newcust" title="Tambah pelanggan baru">+ Baru</button>' : ''}</div></div>
-          <div class="field"><label>Kontrak terkait</label><select class="input" name="contractId" id="ktr"></select></div>
           <div class="field"><label>Tanggal faktur <span class="req">*</span></label><input class="input" type="date" name="date" id="dt" value="${e(inv.date)}"></div>
-          <div class="field"><label>Tanggal jatuh tempo</label><input class="input" type="date" name="dueDate" id="due" value="${e(inv.dueDate)}"></div>
-          <div class="field"><label>Periode penagihan</label><input class="input" name="period" value="${e(inv.period || '')}" placeholder="mis. Desember 2026"></div>
-          <div class="field"><label>Nomor kontrak/SPK</label><input class="input" name="contractNo" id="ktrno" value="${e(inv.contractNo || '')}"></div>
-          <div class="field"><label>Nomor pesanan</label><input class="input" name="orderNo" value="${e(inv.orderNo || '')}"></div>
-          <div class="field"><label>Nomor BAST</label><input class="input" name="bastNo" value="${e(inv.bastNo || '')}"></div>
-          ${UI.scopeFields(inv)}
+          <div class="field"><label>Jatuh tempo</label><input class="input" type="date" name="dueDate" id="due" value="${e(inv.dueDate)}"><span class="hint">Terisi otomatis dari termin pelanggan</span></div>
+          <details class="more" ${inv.contractId || inv.period || inv.contractNo || inv.orderNo || inv.bastNo ? 'open' : ''}><summary>Opsi lainnya — kontrak, SPK, BAST, nomor pesanan, periode${Ops.multi() ? ', perusahaan/cabang' : ''}</summary><div class="form-grid g3">
+            <div class="field"><label>Kontrak terkait</label><select class="input" name="contractId" id="ktr"></select></div>
+            <div class="field"><label>Periode penagihan</label><input class="input" name="period" value="${e(inv.period || '')}" placeholder="mis. Desember 2026"></div>
+            <div class="field"><label>Nomor kontrak/SPK</label><input class="input" name="contractNo" id="ktrno" value="${e(inv.contractNo || '')}"></div>
+            <div class="field"><label>Nomor pesanan</label><input class="input" name="orderNo" value="${e(inv.orderNo || '')}"></div>
+            <div class="field"><label>Nomor BAST</label><input class="input" name="bastNo" value="${e(inv.bastNo || '')}"></div>
+            ${UI.scopeFields(inv)}</div></details>
         </div></div>
         <div class="card"><div class="card-h"><h3>Ringkasan pelanggan</h3></div><div class="card-b" id="cust-info"><p class="muted">Pilih pelanggan untuk melihat saldo utang.</p></div></div>
       </div>
       <div class="card" style="margin-top:16px"><div class="card-h"><h3>2. Barang dan jasa yang ditagih</h3><span class="hint" style="margin-left:auto">Ketik nama barang/jasa, harga terisi otomatis</span></div><div class="card-b" id="items"></div></div>
-      <div class="card" style="margin-top:16px"><div class="card-h"><h3>3. Catatan dan lampiran</h3><span class="hint" style="margin-left:auto">Opsional</span></div><div class="card-b form-grid">
+      <details class="more card" style="margin-top:16px" ${inv.notes || inv.attachment ? 'open' : ''}><summary class="card-h"><h3>3. Catatan dan lampiran</h3><span class="hint" style="margin-left:auto">Opsional — klik untuk membuka</span></summary><div class="card-b form-grid">
         <div class="field"><label>Catatan</label><textarea class="input" name="notes" rows="3">${e(inv.notes || '')}</textarea></div>
         <div class="field"><label>Lampiran (SPK, BAST atau dokumen pendukung — PDF/gambar, maks. 2 MB)</label><input class="input" type="file" id="att" accept=".pdf,image/*">${inv.attachment ? `<span class="hint">Lampiran saat ini: ${e(inv.attachment.name)}</span>` : ''}</div>
-      </div></div>
+      </div></details>
       <div class="sticky-actions"><div class="total-live">Total faktur<b id="live-total">Rp0</b></div>
         <a class="btn ghost" href="${id ? '#/faktur/' + id : '#/faktur'}">Batal</a>
         <button type="button" class="btn" id="save-draft">Simpan sebagai draf</button>
@@ -124,7 +125,7 @@
     const cs = U.$('#cust'), ks = U.$('#ktr');
     const nc = U.$('#newcust'); if (nc) nc.onclick = () => Pages._customerForm({}, (c) => { cs.innerHTML = UI.custOptions(c.id); cs.value = c.id; cs.dispatchEvent(new Event('change', { bubbles: true })); });
     UI.bindScope(U.$('#inv-form'));
-    const ed = UI.itemsEditor(U.$('#items'), inv, { showStock: true, onChange: (t) => { total = t.total; const lt = U.$('#live-total'); if (lt) lt.textContent = U.rp(t.total); info(); } });
+    const ed = UI.itemsEditor(U.$('#items'), inv, { showStock: true, compact: true, onChange: (t) => { total = t.total; const lt = U.$('#live-total'); if (lt) lt.textContent = U.rp(t.total); info(); } });
     function fillContracts() {
       const list = DB.s.contracts.filter(k => k.customerId === cs.value && k.status !== 'Dibatalkan');
       ks.innerHTML = U.opt(list, inv.contractId, 'id', k => `${k.no} — ${k.title}`, '— Tidak ada —');
@@ -196,7 +197,8 @@
       if (Auth.can('invoice.issue')) A.push(Svc.issueReasons(inv).length ? `<button class="btn primary" data-a="req">Ajukan persetujuan</button>` : `<button class="btn primary" data-a="issue">Terbitkan</button>`);
     }
     if (inv.status === 'terbit') {
-      if (r.outstanding > 0 && Auth.can('payment.record')) A.push(`<a class="btn gold" href="#/pembayaran?baru=1&pelanggan=${inv.customerId}&faktur=${id}">Catat pembayaran</a>`);
+      if (r.outstanding > 0 && Auth.can('payment.record')) A.push(`<button class="btn gold" data-a="qpay">Catat pembayaran</button>`);
+      if (r.outstanding > 0 && c.wa) A.push(`<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${U.waNumber(c.wa)}?text=${encodeURIComponent(waMsg(inv, c, r))}">${icon('wa', 16)} Kirim WhatsApp</a>`);
       if (r.outstanding > 0 && Auth.can('trx.cancel')) A.push(`<button class="btn" data-a="cn">Nota koreksi</button>`);
       if (r.outstanding > 0 && c.email && DB.mode === 'cloud' && (DB.s.settings.email || {}).enabled && (Auth.can('invoice.issue') || Auth.can('payment.record'))) A.push(`<button class="btn" data-a="mail">Kirim email</button>`);
       if (!pend) {
@@ -242,6 +244,7 @@
       const a = b.dataset.a;
       try {
         if (a === 'pdf') Docs.invoice(inv);
+        if (a === 'qpay') Pages._quickPay(inv, () => App.render());
         if (a === 'att') U.openAttachment(inv.attachment);
         if (a === 'issue' && await U.confirm('Faktur yang sudah diterbitkan tidak dapat diubah atau dihapus. Terbitkan sekarang?', 'Terbitkan faktur', 'Terbitkan')) { Auth.need('invoice.issue'); Svc.issueInvoice(id); U.toast('Faktur diterbitkan', 'ok'); App.render(); }
         if (a === 'mail' && await U.confirm(`Kirim tagihan ${e(inv.no)} (sisa ${U.rp(r.outstanding)}) ke <b>${e(c.email)}</b>?`, 'Kirim email', 'Kirim')) { b.disabled = true; await Cloud.emailSend(c.id, [id], 'faktur'); U.toast('Email tagihan dikirim', 'ok'); App.render(); }
@@ -256,6 +259,14 @@
     Pages._approval.bind(el);
   }
 
+  // Pesan WhatsApp siap kirim untuk satu faktur
+  function waMsg(inv, c, r) {
+    const co = Ops.companyOf(inv), late = r.dueDate < U.today();
+    const banks = DB.s.bankAccounts.filter(b => b.active !== false && !b.cash && (b.companyId || '') === (inv.companyId || ''));
+    return `Yth. ${c.pic || c.name},\n\n${late ? 'Kami mengingatkan bahwa tagihan berikut telah melewati jatuh tempo:' : 'Bersama ini kami sampaikan tagihan:'}\n\nNo. faktur: ${inv.no}\nSisa tagihan: ${U.rp(r.outstanding)}\nJatuh tempo: ${U.dLong(r.dueDate)}\n`
+      + (banks.length ? `\nPembayaran dapat ditransfer ke:\n${banks.map(b => `${b.bank} ${b.number} a.n. ${b.holder}`).join('\n')}\n` : '')
+      + `\nMohon abaikan pesan ini bila sudah melakukan pembayaran. Terima kasih.\n\nHormat kami,\n${co.name}`;
+  }
   Pages.faktur = {
     title: 'Faktur Penagihan',
     render(el, parts, q) {
