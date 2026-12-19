@@ -46,6 +46,21 @@ const icon = (n, size = 18) => `<svg class="ic" width="${size}" height="${size}"
 const SIMPLE_MENU = ['dasbor', 'notifikasi', 'persetujuan', 'bantuan', 'pelanggan', 'barang', 'jasa', 'faktur', 'pembayaran', 'kwitansi', 'piutang', 'laporan', 'pengaturan'];
 const isSimple = () => { try { return localStorage.getItem('metha_simple') !== '0'; } catch { return true; } };
 const setSimple = (v) => { try { localStorage.setItem('metha_simple', v ? '1' : '0'); } catch { /* */ } };
+// Gambar JPG (tidak bisa transparan) di identitas perusahaan diubah otomatis menjadi PNG tanpa latar putih
+let whiteFixed = false;
+async function fixWhiteImages() {
+  if (whiteFixed || !DB.s || !Auth.can('settings.manage')) return;
+  whiteFixed = true;
+  const targets = [...[DB.s.settings.company], ...(DB.s.companies || [])];
+  let changed = false;
+  for (const co of targets) for (const k of ['logo', 'signature', 'stamp']) {
+    const v = co[k];
+    if (typeof v !== 'string' || !/^data:image\/(jpe?g|webp|bmp)/i.test(v)) continue;
+    const png = await U.clearWhite(v, k === 'logo' ? 'flood' : 'all');
+    if (png && png !== v) { changed = true; DB.tx(() => { co[k] = png; DB.log('Ubah', 'Pengaturan', k, 'Latar putih gambar dihapus otomatis'); }); }
+  }
+  App.render();
+}
 const MENU = [
   ['Utama', [['dasbor', 'Dasbor', 'dash', 'dashboard.view'], ['notifikasi', 'Notifikasi', 'bell'], ['persetujuan', 'Persetujuan', 'approve', '_approval'], ['bantuan', 'Bantuan & Tutorial', 'help']]],
   ['Data Master', [['pelanggan', 'Data Pelanggan', 'users'], ['barang', 'Data Barang', 'box'], ['jasa', 'Data Jasa', 'tool'], ['kontrak', 'Data Kontrak', 'file'], ['impor', 'Impor Excel', 'out', 'customer.add']]],
@@ -401,6 +416,7 @@ const App = (() => {
     U.$('#mini-btn').onclick = () => { localStorage.setItem('metha_mini', mini ? '0' : '1'); render(); };
     U.$('#logout-btn').onclick = () => { if (typeof Tutorial !== 'undefined') Tutorial.reset(); Auth.logout('Anda telah keluar'); };
     if (typeof Tutorial !== 'undefined') Tutorial.maybeShow();
+    fixWhiteImages();
     const ss = U.$('#scope-sel'); if (ss) ss.onchange = () => { const [k, id] = ss.value.split(':'); const b = k === 'b' ? DB.s.branches.find(x => x.id === id) : null; Ops.setScope(k === 'c' ? id : b ? (b.companyId || Ops.MAIN) : '', b ? b.id : ''); render(); };
     U.$('#simple-btn').onclick = () => { setSimple(!simple); render(); U.toast(simple ? 'Semua menu ditampilkan' : 'Mode sederhana: hanya menu inti'); };
     U.$('#theme-btn').onclick = () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('metha_theme', t); render(); };
