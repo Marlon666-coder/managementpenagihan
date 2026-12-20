@@ -51,6 +51,11 @@ let whiteFixed = false;
 async function fixWhiteImages() {
   if (whiteFixed || !DB.s || !Auth.can('settings.manage')) return;
   whiteFixed = true;
+  // Logo baru CV. METHA (versi 2): logo lama yang pernah diunggah diganti logo bawaan baru, sekali saja
+  if (DB.s.settings.logoV !== 2) {
+    DB.tx(st => { st.settings.logoV = 2; if (st.settings.company.logo) { st.settings.company.logo = null; DB.log('Ubah', 'Pengaturan', 'logo', 'Diganti logo baru CV. METHA'); } });
+    whiteFixed = false; App.render(); return;
+  }
   const targets = [...[DB.s.settings.company], ...(DB.s.companies || [])];
   let changed = false;
   for (const co of targets) for (const k of ['logo', 'signature', 'stamp']) {

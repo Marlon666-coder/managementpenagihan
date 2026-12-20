@@ -78,7 +78,7 @@ const U = (() => {
     });
   }
   // Logo perusahaan: logo yang diunggah di Pengaturan, atau logo bawaan CV. METHA
-  const DEFAULT_LOGO = 'assets/logo-sm.png';
+  const DEFAULT_LOGO = 'assets/logo-sm.png?v=2';
   const logoImg = (src) => `<img src="${src || DEFAULT_LOGO}" alt="Logo">`;
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
   const by = (k, dir = 1) => (a, b) => (a[k] > b[k] ? dir : a[k] < b[k] ? -dir : 0);

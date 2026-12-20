@@ -1,12 +1,12 @@
 /* Bantuan & Tutorial: video tutorial (muncul saat masuk, bisa dilewati) dan panduan langkah demi langkah */
 'use strict';
 const Tutorial = (() => {
-  const VIDEO = 'assets/tutorial.mp4?v=1';
+  const VIDEO = 'assets/tutorial.mp4?v=2';
   const NEVER = 'metha_tut_never', SEEN = 'metha_tut_seen';
   let chapters = null;
   const load = async () => {
     if (chapters) return chapters;
-    try { const r = await fetch('assets/tutorial.json?v=1'); chapters = r.ok ? (await r.json()).chapters || [] : []; } catch { chapters = []; }
+    try { const r = await fetch('assets/tutorial.json?v=2'); chapters = r.ok ? (await r.json()).chapters || [] : []; } catch { chapters = []; }
     return chapters;
   };
   const mm = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
