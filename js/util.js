@@ -233,11 +233,19 @@ const U = (() => {
     } catch (e) { w.close(); toast('Gagal membuka lampiran: ' + e.message + (att.file ? ' (berkas ' + att.file + ' tidak ada di folder database)' : ''), 'err'); }
   }
 
+  // Alamat situs publik (untuk kode QR & tautan portal). Di aplikasi Windows halaman dimuat dari app://, jadi pakai alamat web.
+  const PUBLIC_URL = 'https://marlon666-coder.github.io/managementpenagihan/';
+  function appURL() {
+    if (/^https?:$/.test(location.protocol) && !/^(localhost|127\.)/.test(location.hostname)) return location.href.split('#')[0];
+    return (window.METHA_CONFIG && window.METHA_CONFIG.publicUrl) || (/^https?:$/.test(location.protocol) ? location.href.split('#')[0] : PUBLIC_URL);
+  }
+  const DOWNLOAD_URL = 'https://github.com/Marlon666-coder/managementpenagihan/releases/latest/download/METHA-Penagihan-Setup.exe';
+
   async function sha256(str) {
     const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
     return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
   }
 
   return { TZ, esc, toInt, num, rp, rpS, fmtN, short, terbilang, today, nowISO, nowWita, fmtDT, d, dLong, BULAN, addDays, addMonths, diffDays, monthKey, monthLabel,
-    DEFAULT_LOGO, logoImg, clearWhite, uid, by, sum, debounce, readDataURL, countUp, reduced, initials, waNumber, $, $$, toast, modal, confirm, prompt, formData, bindMoney, opt, fileToDataURL, download, openAttachment, sha256 };
+    DEFAULT_LOGO, appURL, DOWNLOAD_URL, logoImg, clearWhite, uid, by, sum, debounce, readDataURL, countUp, reduced, initials, waNumber, $, $$, toast, modal, confirm, prompt, formData, bindMoney, opt, fileToDataURL, download, openAttachment, sha256 };
 })();

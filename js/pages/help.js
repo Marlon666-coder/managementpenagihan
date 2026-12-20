@@ -115,10 +115,19 @@ const Tutorial = (() => {
             <p class="hint">Video selalu bisa dilewati dengan tombol <b>Lewati</b>.</p>
             <div class="summary-box" style="margin-top:12px"><div class="small muted">Butuh bantuan lain?</div><div>Tekan <b>Ctrl + K</b> lalu ketik yang dicari — misalnya “bayar”, nama pelanggan, atau nomor faktur.</div></div></div></div>
         </div>
+        <div class="card" style="margin-top:16px"><div class="card-h"><h3>${icon('download', 18)} Aplikasi Windows</h3></div><div class="card-b" id="winapp">
+          ${Desktop.on ? `<p style="margin-top:0">Anda sedang memakai <b>aplikasi Windows</b> METHA Penagihan <span class="muted" id="winver"></span>. Pembaruan diunduh otomatis saat tersambung internet.</p>
+            <button class="btn" type="button" id="winupd">Periksa pembaruan</button>`
+          : `<p style="margin-top:0">Pasang METHA Penagihan sebagai aplikasi di komputer Windows: punya ikon sendiri di desktop & menu Start, terbuka di jendelanya sendiri, dan memperbarui diri secara otomatis. Datanya tetap sama karena tersambung ke database yang sama.</p>
+            <a class="btn primary" href="${U.DOWNLOAD_URL}">Unduh untuk Windows</a> <a class="btn" href="https://github.com/Marlon666-coder/managementpenagihan/releases/latest" target="_blank" rel="noopener">Semua versi</a>
+            <p class="hint">Jika muncul “Windows protected your PC”, klik <b>More info</b> → <b>Run anyway</b>. Peringatan ini muncul karena aplikasi belum memakai sertifikat tanda tangan berbayar.</p>`}
+        </div>
+        </div>
         <h3 style="margin:22px 0 10px">Panduan langkah demi langkah</h3>
         <div class="guides">${GUIDES.map(([t, when, steps, link], i) => `<details class="guide card" ${i === 0 ? 'open' : ''}><summary><b>${e(t)}</b><span class="small muted">${e(when)}</span></summary>
           <ol>${steps.map(s => `<li>${s}</li>`).join('')}</ol>${link ? `<a class="btn sm" href="${link}">Buka halamannya</a>` : ''}</details>`).join('')}</div>`;
       Tutorial.player(U.$('#vid'), false);
+      if (Desktop.on) { Desktop.version().then(v => { const x = U.$('#winver'); if (x) x.textContent = '(versi ' + v + ')'; }); U.$('#winupd').onclick = () => Desktop.checkUpdate(); }
       U.$('#tutauto').onchange = (ev) => { Tutorial.never(!ev.target.checked); U.toast(ev.target.checked ? 'Video tutorial akan tampil saat masuk' : 'Video tutorial tidak tampil saat masuk'); };
     },
   };

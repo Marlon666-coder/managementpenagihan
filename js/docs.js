@@ -15,7 +15,7 @@ const Docs = (() => {
   function vhash(str) { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36).toUpperCase(); }
   // Kode verifikasi = SHA-256 dengan kunci rahasia perusahaan (tersimpan di database) → tidak bisa dipalsukan tanpa database
   const verifyCode = (no, total, date, cust = '') => { const sec = DB.s && DB.s.settings.verifySecret; return sec ? Crypto.sha256(`${sec}|${no}|${total}|${date}|${cust}`).slice(0, 10).toUpperCase() : vhash(`${no}|${total}|${date}|METHA`); };
-  const verifyURL = (no, total, date, cust = '') => `${location.href.split('#')[0]}#/verifikasi?no=${encodeURIComponent(no)}&t=${total}&d=${date}&c=${encodeURIComponent(cust)}&h=${verifyCode(no, total, date, cust)}`;
+  const verifyURL = (no, total, date, cust = '') => `${U.appURL()}#/verifikasi?no=${encodeURIComponent(no)}&t=${total}&d=${date}&c=${encodeURIComponent(cust)}&h=${verifyCode(no, total, date, cust)}`;
   function qrSVG(text, cell = 2) {
     if (typeof qrcode === 'undefined') return '';
     const q = qrcode(0, 'M'); q.addData(text); q.make();

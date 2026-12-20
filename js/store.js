@@ -32,7 +32,7 @@ const Store = (() => {
   let baseRev = 0, lastModified = 0, writing = false, pending = false, status = 'idle', listeners = [];
   const setStatus = (s, msg) => { status = s; listeners.forEach(f => f(s, msg)); };
 
-  async function savedHandle() { try { return await kv('get', 'dir'); } catch { return null; } }
+  async function savedHandle() { try { const h = await kv('get', 'dir'); return typeof Desktop !== 'undefined' && Desktop.on ? Desktop.revive(h) : h; } catch { return null; } }
   async function permission(h, ask) {
     const opts = { mode: 'readwrite' };
     if ((await h.queryPermission(opts)) === 'granted') return true;

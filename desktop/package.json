@@ -1,0 +1,86 @@
+{
+  "name": "metha-penagihan",
+  "productName": "METHA Penagihan",
+  "version": "1.0.0",
+  "description": "Sistem Manajemen Penagihan CV. METHA",
+  "author": "CV. METHA",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "homepage": "https://marlon666-coder.github.io/managementpenagihan/",
+  "repository": "https://github.com/Marlon666-coder/managementpenagihan",
+  "scripts": {
+    "web": "node copy-web.js",
+    "start": "node copy-web.js && electron .",
+    "dist": "node copy-web.js && electron-builder --win --x64",
+    "release": "node copy-web.js && electron-builder --win --x64 --publish always",
+    "dist:linux-host": "node copy-web.js && electron-builder --win --x64 -c.win.signAndEditExecutable=false"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "resedit": "^2.0.3"
+  },
+  "build": {
+    "appId": "id.co.metha.penagihan",
+    "productName": "METHA Penagihan",
+    "copyright": "CV. METHA",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "web/**/*",
+      "icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.ico",
+      "legalTrademarks": "CV. METHA"
+    },
+    "nsis": {
+      "artifactName": "METHA-Penagihan-Setup.${ext}",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "METHA Penagihan",
+      "uninstallDisplayName": "METHA Penagihan",
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "icon.ico",
+      "uninstallerIcon": "icon.ico"
+    },
+    "portable": {
+      "artifactName": "METHA-Penagihan-Portable.${ext}"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Marlon666-coder",
+        "repo": "managementpenagihan",
+        "releaseType": "release"
+      }
+    ],
+    "afterPack": "./set-exe-info.js"
+  }
+}

@@ -254,3 +254,14 @@ assets/vendor/           Chart.js, bcryptjs, SheetJS, html2pdf, qrcode-generator
 ```
 
 Catatan: faktur penagihan komersial pada aplikasi ini **bukan Faktur Pajak resmi** (e-Faktur DJP).
+
+
+## Aplikasi Windows
+
+Folder `desktop/` membungkus aplikasi yang sama menjadi aplikasi Windows (Electron).
+
+- **Unduh:** [METHA-Penagihan-Setup.exe](https://github.com/Marlon666-coder/managementpenagihan/releases/latest/download/METHA-Penagihan-Setup.exe) (installer, memperbarui diri otomatis) atau `METHA-Penagihan-Portable.exe` dari [halaman Releases](https://github.com/Marlon666-coder/managementpenagihan/releases/latest) (tanpa instal).
+- Setiap push ke `main` yang mengubah aplikasi menjalankan workflow **Aplikasi Windows** (`.github/workflows/desktop.yml`) di `windows-latest`, membuat rilis `v1.0.<nomor run>`, dan aplikasi terpasang mengunduhnya otomatis.
+- Mode **online** memakai server Supabase yang sama dengan versi web. Mode **folder** menyimpan database langsung ke folder pilihan (tidak perlu izin ulang setiap dibuka).
+- Installer belum ditandatangani sertifikat berbayar, jadi Windows SmartScreen bisa menampilkan "Windows protected your PC" → klik **More info** → **Run anyway**.
+- Bangun sendiri di Windows: `cd desktop && npm ci && npm run dist` → hasil di `desktop/dist/`. Coba jalankan: `npm start`.

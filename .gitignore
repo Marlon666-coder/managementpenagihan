@@ -3,3 +3,6 @@ Thumbs.db
 *.log
 node_modules/
 cadangan-*.json
+desktop/node_modules/
+desktop/dist/
+desktop/web/

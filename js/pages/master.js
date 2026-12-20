@@ -126,7 +126,7 @@
     const pb = U.$('#portal'); if (pb) pb.onclick = () => {
       const show = () => {
         const cc = DB.get('customers', id);
-        const url = `${location.href.split('#')[0]}#/portal?t=${cc.portalToken}`;
+        const url = `${U.appURL()}#/portal?t=${cc.portalToken}`;
         U.modal({ title: 'Tautan portal pelanggan', size: 'sm', body: `<p style="margin-top:0">Pelanggan dapat melihat seluruh tagihan dan sisa utangnya lewat tautan ini tanpa login. Jangan bagikan ke pihak lain.</p>
           <div class="field"><input class="input" readonly value="${e(url)}" id="pu"></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn" type="button" id="pcopy">Salin</button>${cc.wa ? `<a class="btn gold" target="_blank" rel="noopener" href="https://wa.me/${U.waNumber(cc.wa)}?text=${encodeURIComponent(`Yth. ${cc.pic || cc.name}, berikut tautan untuk melihat tagihan Anda di ${DB.s.settings.company.name}: ${url}`)}">Kirim lewat WhatsApp</a>` : ''}<button class="btn danger" type="button" id="prenew">Ganti tautan (cabut yang lama)</button></div>`,
