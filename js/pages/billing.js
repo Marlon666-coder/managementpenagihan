@@ -101,6 +101,7 @@
           <div class="field" style="grid-column:span 2"><label>Pelanggan <span class="req">*</span></label><div style="display:flex;gap:6px"><div style="flex:1;min-width:0"><select class="input" name="customerId" id="cust">${UI.custOptions(inv.customerId)}</select></div>${Auth.can('customer.add') ? '<button type="button" class="btn" id="newcust" title="Tambah pelanggan baru">+ Baru</button>' : ''}</div></div>
           <div class="field"><label>Tanggal faktur <span class="req">*</span></label><input class="input" type="date" name="date" id="dt" value="${e(inv.date)}"></div>
           <div class="field"><label>Jatuh tempo</label><input class="input" type="date" name="dueDate" id="due" value="${e(inv.dueDate)}"><span class="hint">Terisi otomatis dari termin pelanggan</span></div>
+          <div class="field"><label>Tempat tujuan (Kepada Yth. … di …)</label><input class="input" name="place" id="place" value="${e(inv.place || (DB.get('customers', inv.customerId) || {}).city || '')}" placeholder="mis. Malinau"><span class="hint">Dicetak di faktur di bawah nama pelanggan: “di Malinau”</span></div>
           <details class="more" ${inv.contractId || inv.period || inv.contractNo || inv.orderNo || inv.bastNo ? 'open' : ''}><summary>Opsi lainnya — kontrak, SPK, BAST, nomor pesanan, periode${Ops.multi() ? ', perusahaan/cabang' : ''}</summary><div class="form-grid g3">
             <div class="field"><label>Kontrak terkait</label><select class="input" name="contractId" id="ktr"></select></div>
             <div class="field"><label>Periode penagihan</label><input class="input" name="period" value="${e(inv.period || '')}" placeholder="mis. Desember 2026"></div>
@@ -147,7 +148,9 @@
         ${over ? `<div class="alert danger" style="margin-top:10px">Total kewajiban melebihi batas kredit pelanggan.</div>` : ''}
         ${S.overdue ? `<div class="alert warn" style="margin-top:10px">Pelanggan memiliki tunggakan lewat jatuh tempo ${U.rp(S.overdue)}.</div>` : ''}`;
     }
-    cs.onchange = () => { const c = DB.get('customers', cs.value); U.$('#due').value = U.addDays(U.$('#dt').value, Svc.termDays(c)); inv.contractId = ''; fillContracts(); info(); };
+    let placeAuto = !inv.place;
+    U.$('#place').oninput = () => { placeAuto = false; };
+    cs.onchange = () => { const c = DB.get('customers', cs.value); U.$('#due').value = U.addDays(U.$('#dt').value, Svc.termDays(c)); if (placeAuto) U.$('#place').value = (c && c.city) || ''; inv.contractId = ''; fillContracts(); info(); };
     ks.onchange = () => { const k = DB.get('contracts', ks.value); if (k) U.$('#ktrno').value = k.spkNo || k.no; };
     U.$('#dt').onchange = () => { const c = DB.get('customers', cs.value); if (c) U.$('#due').value = U.addDays(U.$('#dt').value, Svc.termDays(c)); };
     fillContracts(); info();

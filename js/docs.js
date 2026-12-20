@@ -46,6 +46,7 @@ const Docs = (() => {
   .box{border:1px solid #e2e8f0;border-radius:8px;padding:9px 11px}
   .box h4{margin:0 0 5px;font-size:9.5px;letter-spacing:1px;text-transform:uppercase;color:${c.accent}}
   .box .big{font-size:13px;font-weight:700;color:${c.primary}}
+  .box .di{margin:3px 0 2px}
   .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px}
   .kv span:nth-child(odd){color:#64748b}
   table.it{width:100%;border-collapse:collapse;margin-top:14px}
@@ -141,9 +142,11 @@ const Docs = (() => {
     const tax = DB.s.settings.taxes.find(x => x.id === inv.taxId);
     return `${wm}${kop('FAKTUR PENAGIHAN', no)}
       <div class="sec two">
-        <div class="box"><h4>Ditagihkan kepada</h4><div class="big">${e(c.name)}</div>
+        <div class="box"><h4>Ditagihkan kepada Yth.</h4><div class="big">${e(c.name)}</div>
           ${c.institution && c.institution !== '-' && c.institution !== c.name ? `<div>${e(c.institution)}</div>` : ''}
-          ${c.pic ? `<div>u.p. ${e(c.pic)}</div>` : ''}<div class="muted">${e(c.address || '')}${c.city ? ', ' + e(c.city) : ''}</div>
+          ${c.pic ? `<div>u.p. ${e(c.pic)}</div>` : ''}
+          <div class="di">di&nbsp;&nbsp;<b>${e(inv.place || c.city || 'Tempat')}</b></div>
+          ${c.address ? `<div class="muted">${e(c.address)}${c.city && !(c.address || '').includes(c.city) ? ', ' + e(c.city) : ''}</div>` : ''}
           ${c.npwp ? `<div class="muted">NPWP ${e(c.npwp)}</div>` : ''}</div>
         <div class="box"><h4>Informasi faktur</h4><div class="kv">
           <span>Nomor faktur</span><b>${e(no)}</b>
